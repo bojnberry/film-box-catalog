@@ -1,11 +1,11 @@
 # Movie Box Scanner
 
-Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles with OpenAI Vision, confirm them, and keep a searchable library in a local SQLite file on your machine.
+Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles with **Tesseract OCR** (runs locally, no API key), confirm them, and keep a searchable library in a SQLite file on your machine.
 
 ## Features
 
 - Upload a shelf photo (JPEG, PNG, WebP, GIF)
-- Vision extracts titles (demo titles if no API key)
+- Local Tesseract OCR reads text from the image
 - Review, edit, or remove reads before saving
 - Searchable SQLite library with manual add and delete
 
@@ -13,21 +13,25 @@ Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles with OpenAI V
 
 ```bash
 npm install
-cp .env.example .env.local
-# edit .env.local and set OPENAI_API_KEY
+cp .env.example .env.local   # optional — only needed for SQLITE_PATH
 npm run dev
 ```
 
 Open [http://localhost:3456](http://localhost:3456).
 
+The first scan downloads Tesseract’s English language data (one-time) and can take longer; later scans are faster.
+
+### Tips for better reads
+
+- Shoot spines as straight-on as you can (angled text is harder for OCR)
+- Prefer bright, sharp photos over dim shelf shots
+- Always review the confirm list — OCR will misread some titles
+
 ### Environment
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | For real scans | OpenAI API key used by `/api/scan` |
 | `SQLITE_PATH` | No | SQLite file path (default `data/movies.db`) |
-
-Without `OPENAI_API_KEY`, scans still work with a small set of demo titles so you can try the confirm/save/search flow.
 
 ## Scripts
 

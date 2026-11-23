@@ -13,14 +13,12 @@ export function ScanWorkspace() {
   const [titles, setTitles] = useState<string[]>([]);
   const [state, setState] = useState<ScanState>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [mock, setMock] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
   function resetReview() {
     setTitles([]);
     setState("idle");
-    setMock(false);
     setSaveMessage(null);
   }
 
@@ -28,7 +26,6 @@ export function ScanWorkspace() {
     if (!file) return;
     setError(null);
     setSaveMessage(null);
-    setMock(false);
 
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(URL.createObjectURL(file));
@@ -41,7 +38,6 @@ export function ScanWorkspace() {
       const res = await fetch("/api/scan", { method: "POST", body: formData });
       const data = (await res.json()) as {
         titles?: string[];
-        mock?: boolean;
         error?: string;
       };
 
@@ -51,7 +47,6 @@ export function ScanWorkspace() {
 
       const nextTitles = data.titles ?? [];
       setTitles(nextTitles.length ? nextTitles : [""]);
-      setMock(Boolean(data.mock));
       setState("review");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Scan failed.");
@@ -121,8 +116,8 @@ export function ScanWorkspace() {
           Scan a shelf
         </h1>
         <p className="mt-3 max-w-xl text-base text-[var(--film-muted)] sm:text-lg">
-          Drop a photo of movie boxes or spines. We read the titles, you confirm
-          them, then they land in your searchable library.
+          Drop a photo of movie boxes or spines. Local Tesseract OCR reads the
+          text — you confirm titles, then they land in your searchable library.
         </p>
       </section>
 
@@ -156,10 +151,11 @@ export function ScanWorkspace() {
               <Upload className="size-10 text-[var(--film-amber)]" />
             )}
             <span className="font-[family-name:var(--font-display)] text-xl tracking-[0.12em] text-[var(--film-cream)] uppercase">
-              {state === "scanning" ? "Reading titles…" : "Upload shelf photo"}
+              {state === "scanning" ? "Running OCR…" : "Upload shelf photo"}
             </span>
             <span className="max-w-sm text-sm text-[var(--film-muted)]">
-              JPEG, PNG, WebP, or GIF — up to 12MB. Click or drag a file here.
+              JPEG, PNG, WebP, or GIF — up to 12MB. First scan may take a minute
+              while language data downloads.
             </span>
           </div>
         </button>
@@ -193,11 +189,9 @@ export function ScanWorkspace() {
                 your library.
               </p>
             </div>
-            {mock ? (
-              <span className="rounded-md border border-[var(--film-amber)]/40 bg-[var(--film-amber)]/10 px-2.5 py-1 text-xs text-[var(--film-amber)]">
-                Demo mode — set OPENAI_API_KEY for real scans
-              </span>
-            ) : null}
+            <span className="rounded-md border border-[var(--film-amber)]/40 bg-[var(--film-amber)]/10 px-2.5 py-1 text-xs text-[var(--film-amber)]">
+              OCR — edit anything that looks off
+            </span>
           </div>
 
           <ul className="space-y-2">
