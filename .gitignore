@@ -34,8 +34,9 @@ yarn-error.log*
 .env*
 !.env.example
 
-# local sqlite library
+# local sqlite library + tesseract language cache
 /data/
+*.traineddata
 
 # vercel
 .vercel
