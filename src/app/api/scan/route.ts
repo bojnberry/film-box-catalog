@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireViewer } from "@/lib/auth";
-import { extractTitlesFromImage } from "@/lib/ocr";
+import { extractTitlesFromImage } from "@/lib/extract";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

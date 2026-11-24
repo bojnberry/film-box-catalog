@@ -1,4 +1,5 @@
 import path from "node:path";
+import sharp from "sharp";
 import { createWorker, OEM, PSM, type Worker } from "tesseract.js";
 import { normalizeTitle } from "./normalize";
 
@@ -20,10 +21,16 @@ function looksLikeTitle(line: string): boolean {
   if (line.length < 2 || line.length > 80) return false;
   if (MOSTLY_DIGITS.test(line)) return false;
   if (JUNK_LINE.test(line)) return false;
-  if (!/[a-zA-Z]/.test(line)) return false;
-  // Drop lines that are mostly punctuation/noise
+  // Need a real word-ish run (filters OCR debris like "J)" / "x C")
+  if (!/[a-zA-Z]{3,}/.test(line)) return false;
   const letters = (line.match(/[a-zA-Z]/g) ?? []).length;
-  if (letters / line.length < 0.4) return false;
+  if (letters / line.length < 0.45) return false;
+  const words = line.split(/\s+/).filter(Boolean);
+  const realWords = words.filter((w) => /[a-zA-Z]{2,}/.test(w));
+  if (realWords.length === 0) return false;
+  if (words.length >= 3 && realWords.length < Math.ceil(words.length / 2)) {
+    return false;
+  }
   return true;
 }
 
@@ -52,12 +59,10 @@ async function getWorker(): Promise<Worker> {
   if (!globalForOcr.__movieBoxOcrWorker) {
     globalForOcr.__movieBoxOcrWorker = (async () => {
       const worker = await createWorker("eng", OEM.LSTM_ONLY, {
-        // Keep logs quiet in the Next.js server
         logger: () => undefined,
         cachePath: TESSDATA_CACHE,
       });
       await worker.setParameters({
-        // Sparse text works better for shelves / spines than a single dense block
         tessedit_pageseg_mode: PSM.SPARSE_TEXT,
         preserve_interword_spaces: "1",
       });
@@ -67,14 +72,66 @@ async function getWorker(): Promise<Worker> {
   return globalForOcr.__movieBoxOcrWorker;
 }
 
-export async function extractTitlesFromImage(params: {
+/** Contrast / sharpen / upscale, then upright + 90° + 270° for spine text. */
+async function preprocessVariants(buffer: Buffer): Promise<Buffer[]> {
+  const prepared = await sharp(buffer)
+    .rotate() // honor EXIF orientation
+    .grayscale()
+    .normalize()
+    .sharpen()
+    .resize({
+      width: 2400,
+      height: 2400,
+      fit: "inside",
+      withoutEnlargement: false,
+    })
+    .png()
+    .toBuffer();
+
+  const rotated90 = await sharp(prepared).rotate(90).png().toBuffer();
+  const rotated270 = await sharp(prepared).rotate(270).png().toBuffer();
+  return [prepared, rotated90, rotated270];
+}
+
+function mergeTitles(batches: string[][]): string[] {
+  const seen = new Set<string>();
+  const titles: string[] = [];
+  for (const batch of batches) {
+    for (const title of batch) {
+      const key = normalizeTitle(title);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      titles.push(title);
+    }
+  }
+  return titles;
+}
+
+export async function extractTitlesWithTesseract(params: {
   buffer: Buffer;
-  mimeType: string;
-}): Promise<{ titles: string[]; engine: "tesseract" }> {
+}): Promise<string[]> {
   const worker = await getWorker();
-  const { data } = await worker.recognize(params.buffer);
-  return {
-    titles: titlesFromOcrText(data.text ?? ""),
-    engine: "tesseract",
-  };
+  const variants = await preprocessVariants(params.buffer);
+  const batches: string[][] = [];
+
+  for (const image of variants) {
+    const { data } = await worker.recognize(image);
+    batches.push(titlesFromOcrText(data.text ?? ""));
+  }
+
+  // Also try vertical block mode on the upright image — helps some spines
+  await worker.setParameters({
+    tessedit_pageseg_mode: PSM.SINGLE_BLOCK_VERT_TEXT,
+    preserve_interword_spaces: "1",
+  });
+  const { data: vertical } = await worker.recognize(variants[0]);
+  batches.push(titlesFromOcrText(vertical.text ?? ""));
+
+  // Restore default for the next request
+  await worker.setParameters({
+    tessedit_pageseg_mode: PSM.SPARSE_TEXT,
+    preserve_interword_spaces: "1",
+  });
+
+  return mergeTitles(batches);
 }

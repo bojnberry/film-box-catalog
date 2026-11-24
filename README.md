@@ -1,11 +1,18 @@
 # Movie Box Scanner
 
-Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles with **Tesseract OCR** (runs locally, no API key), confirm them, and keep a searchable library in a SQLite file on your machine.
+Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles, confirm them, and keep a searchable library in a SQLite file on your machine.
+
+## How scanning works
+
+1. **OpenAI Vision** (recommended) when `OPENAI_API_KEY` is set — much better on angled spines and mixed fonts  
+2. **Local Tesseract OCR** otherwise — no key needed, but expect more cleanup on the confirm screen  
+
+Offline mode preprocesses the photo (contrast / sharpen / upscale) and tries multiple rotations before reading text.
 
 ## Features
 
 - Upload a shelf photo (JPEG, PNG, WebP, GIF)
-- Local Tesseract OCR reads text from the image
+- Vision or Tesseract extracts candidate titles
 - Review, edit, or remove reads before saving
 - Searchable SQLite library with manual add and delete
 
@@ -13,24 +20,26 @@ Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles with **Tesser
 
 ```bash
 npm install
-cp .env.example .env.local   # optional — only needed for SQLITE_PATH
+cp .env.example .env.local
+# set OPENAI_API_KEY for good shelf reads
 npm run dev
 ```
 
 Open [http://localhost:3456](http://localhost:3456).
 
-The first scan downloads Tesseract’s English language data (one-time) and can take longer; later scans are faster.
+If you use Tesseract only, the first scan downloads English language data (cached under `data/tessdata`).
 
 ### Tips for better reads
 
-- Shoot spines as straight-on as you can (angled text is harder for OCR)
-- Prefer bright, sharp photos over dim shelf shots
-- Always review the confirm list — OCR will misread some titles
+- Prefer **Vision** for real shelves (`OPENAI_API_KEY` in `.env.local`)
+- Shoot spines as straight-on and sharp as you can
+- Always review the confirm list before adding to the library
 
 ### Environment
 
 | Variable | Required | Description |
 | --- | --- | --- |
+| `OPENAI_API_KEY` | Recommended | Enables Vision scanning |
 | `SQLITE_PATH` | No | SQLite file path (default `data/movies.db`) |
 
 ## Scripts
