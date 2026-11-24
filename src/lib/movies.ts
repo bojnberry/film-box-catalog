@@ -18,7 +18,7 @@ export function listMovies(query?: string, format?: MediaFormat): Movie[] {
     const pattern = `%${q.replace(/[%_]/g, "")}%`;
     filters.push(like(sql`lower(${movies.title})`, pattern.toLowerCase()));
   }
-  if (format && format !== "unknown") {
+  if (format) {
     filters.push(eq(movies.format, format));
   }
 
