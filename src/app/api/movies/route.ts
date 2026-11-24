@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
 import { requireViewer } from "@/lib/auth";
 import { isMediaFormat, parseMediaFormat, type MediaFormat } from "@/lib/format";
-import { addMovies, listMovies, type MovieInput } from "@/lib/movies";
+import {
+  addMovies,
+  enrichMoviesFromImdb,
+  getMovie,
+  listMovies,
+  type MovieInput,
+} from "@/lib/movies";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +22,13 @@ export async function GET(request: Request) {
     const formatParam = searchParams.get("format");
     const format =
       formatParam && isMediaFormat(formatParam) ? formatParam : undefined;
-    const movies = listMovies(q, format);
+    const genre = searchParams.get("genre") ?? undefined;
+    const tag = searchParams.get("tag") ?? undefined;
+    const watchedParam = searchParams.get("watched");
+    const watched =
+      watchedParam === "true" ? true : watchedParam === "false" ? false : undefined;
+
+    const movies = listMovies({ query: q, format, genre, tag, watched });
     return NextResponse.json({ movies });
   } catch (error) {
     console.error("list movies failed", error);
@@ -80,8 +92,13 @@ export async function POST(request: Request) {
     const source = body.source === "manual" ? "manual" : "scan";
     const { inserted, skipped } = addMovies(inputs, source);
 
+    // Best-effort IMDb/genre enrichment (needs OMDB_API_KEY)
+    await enrichMoviesFromImdb(inserted.map((m) => m.id));
+
     return NextResponse.json({
-      inserted,
+      inserted: inserted
+        .map((row) => getMovie(row.id))
+        .filter((m): m is NonNullable<typeof m> => Boolean(m)),
       skipped,
       insertedCount: inserted.length,
       skippedCount: skipped.length,

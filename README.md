@@ -13,9 +13,11 @@ Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles, confirm them
 ## Features
 
 - Upload a shelf photo (JPEG, PNG, WebP, GIF)
-- Grok, Ollama, or Tesseract extracts candidate titles
+- Grok, Ollama, or Tesseract extracts candidate titles + media format
 - Review, edit, or remove reads before saving
-- Searchable SQLite library with manual add and delete
+- Searchable SQLite library with format / genre / tag filters
+- Per-movie page: IMDb link, genres, watched + date, tags
+- Optional OMDb enrichment for IMDb links and genres
 
 ## Setup
 
@@ -59,6 +61,7 @@ Do nothing extra. Expect more cleanup on the confirm screen.
 | `XAI_VISION_MODEL` | No | Default `grok-4.7` |
 | `OLLAMA_BASE_URL` | No | Default `http://127.0.0.1:11434` |
 | `OLLAMA_VISION_MODEL` | No | Default `llava` |
+| `OMDB_API_KEY` | Recommended | Free key from [omdbapi.com](https://www.omdbapi.com/apikey.aspx) for IMDb + genres |
 | `SQLITE_PATH` | No | SQLite file path (default `data/movies.db`) |
 
 ## Scripts

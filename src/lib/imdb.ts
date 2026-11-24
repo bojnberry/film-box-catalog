@@ -1,0 +1,111 @@
+export type ImdbLookup = {
+  imdbId: string;
+  imdbUrl: string;
+  title: string;
+  year: string | null;
+  genres: string[];
+};
+
+type OmdbSearchHit = {
+  Title?: string;
+  Year?: string;
+  imdbID?: string;
+  Type?: string;
+};
+
+type OmdbDetail = {
+  Response?: string;
+  Error?: string;
+  Title?: string;
+  Year?: string;
+  imdbID?: string;
+  Genre?: string;
+};
+
+function omdbKey(): string | undefined {
+  return process.env.OMDB_API_KEY?.trim() || undefined;
+}
+
+export function imdbUrlFor(imdbId: string): string {
+  return `https://www.imdb.com/title/${imdbId}/`;
+}
+
+async function omdbGet(params: Record<string, string>): Promise<OmdbDetail & {
+  Search?: OmdbSearchHit[];
+}> {
+  const key = omdbKey();
+  if (!key) {
+    throw new Error("OMDB_API_KEY is not set");
+  }
+  const url = new URL("https://www.omdbapi.com/");
+  url.searchParams.set("apikey", key);
+  for (const [k, v] of Object.entries(params)) {
+    url.searchParams.set(k, v);
+  }
+  const res = await fetch(url, { signal: AbortSignal.timeout(12_000) });
+  if (!res.ok) {
+    throw new Error(`OMDb request failed (${res.status})`);
+  }
+  return (await res.json()) as OmdbDetail & { Search?: OmdbSearchHit[] };
+}
+
+function parseGenres(genreField: string | undefined): string[] {
+  if (!genreField || genreField === "N/A") return [];
+  return genreField
+    .split(",")
+    .map((g) => g.trim())
+    .filter(Boolean);
+}
+
+export function isOmdbConfigured(): boolean {
+  return Boolean(omdbKey());
+}
+
+/** Look up a title on OMDb (IMDb data). Returns null when not found. */
+export async function lookupImdbByTitle(
+  title: string,
+): Promise<ImdbLookup | null> {
+  if (!omdbKey()) return null;
+
+  const cleaned = title.trim();
+  if (!cleaned) return null;
+
+  const search = await omdbGet({ s: cleaned, type: "movie" });
+  const hits = Array.isArray(search.Search) ? search.Search : [];
+  const best =
+    hits.find((h) => h.Type === "movie" && h.imdbID) ??
+    hits.find((h) => h.imdbID);
+
+  let imdbId = best?.imdbID;
+  if (!imdbId) {
+    // Direct title match fallback
+    const direct = await omdbGet({ t: cleaned, type: "movie" });
+    if (direct.Response === "False" || !direct.imdbID) return null;
+    return {
+      imdbId: direct.imdbID,
+      imdbUrl: imdbUrlFor(direct.imdbID),
+      title: direct.Title ?? cleaned,
+      year: direct.Year && direct.Year !== "N/A" ? direct.Year : null,
+      genres: parseGenres(direct.Genre),
+    };
+  }
+
+  const detail = await omdbGet({ i: imdbId, plot: "short" });
+  if (detail.Response === "False" || !detail.imdbID) {
+    return {
+      imdbId,
+      imdbUrl: imdbUrlFor(imdbId),
+      title: best?.Title ?? cleaned,
+      year: best?.Year && best.Year !== "N/A" ? best.Year : null,
+      genres: [],
+    };
+  }
+
+  return {
+    imdbId: detail.imdbID,
+    imdbUrl: imdbUrlFor(detail.imdbID),
+    title: detail.Title ?? cleaned,
+    year: detail.Year && detail.Year !== "N/A" ? detail.Year : null,
+    genres: parseGenres(detail.Genre),
+  };
+}

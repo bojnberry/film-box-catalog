@@ -1,4 +1,10 @@
-import { integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 export const movies = sqliteTable(
   "movies",
@@ -12,6 +18,10 @@ export const movies = sqliteTable(
       .notNull()
       .default("unknown"),
     source: text("source", { enum: ["scan", "manual"] }).notNull(),
+    watched: integer("watched", { mode: "boolean" }).notNull().default(false),
+    watchedAt: integer("watched_at", { mode: "timestamp_ms" }),
+    imdbId: text("imdb_id"),
+    year: text("year"),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
@@ -24,5 +34,53 @@ export const movies = sqliteTable(
   ],
 );
 
+export const genres = sqliteTable(
+  "genres",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    normalizedName: text("normalized_name").notNull(),
+  },
+  (table) => [uniqueIndex("genres_normalized_uidx").on(table.normalizedName)],
+);
+
+export const movieGenres = sqliteTable(
+  "movie_genres",
+  {
+    movieId: integer("movie_id")
+      .notNull()
+      .references(() => movies.id, { onDelete: "cascade" }),
+    genreId: integer("genre_id")
+      .notNull()
+      .references(() => genres.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.movieId, table.genreId] })],
+);
+
+export const tags = sqliteTable(
+  "tags",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    normalizedName: text("normalized_name").notNull(),
+  },
+  (table) => [uniqueIndex("tags_normalized_uidx").on(table.normalizedName)],
+);
+
+export const movieTags = sqliteTable(
+  "movie_tags",
+  {
+    movieId: integer("movie_id")
+      .notNull()
+      .references(() => movies.id, { onDelete: "cascade" }),
+    tagId: integer("tag_id")
+      .notNull()
+      .references(() => tags.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.movieId, table.tagId] })],
+);
+
 export type Movie = typeof movies.$inferSelect;
 export type NewMovie = typeof movies.$inferInsert;
+export type Genre = typeof genres.$inferSelect;
+export type Tag = typeof tags.$inferSelect;

@@ -1,10 +1,53 @@
 import { NextResponse } from "next/server";
 import { requireViewer } from "@/lib/auth";
 import { isMediaFormat } from "@/lib/format";
-import { deleteMovie, updateMovieFormat } from "@/lib/movies";
+import {
+  deleteMovie,
+  enrichMovieFromImdb,
+  getMovie,
+  updateMovie,
+} from "@/lib/movies";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const viewer = await requireViewer(request);
+  if (viewer instanceof Response) return viewer;
+
+  try {
+    const { id: rawId } = await context.params;
+    const id = Number.parseInt(rawId, 10);
+    if (!Number.isFinite(id) || id < 1) {
+      return NextResponse.json({ error: "Invalid movie id." }, { status: 400 });
+    }
+
+    let movie = getMovie(id);
+    if (!movie) {
+      return NextResponse.json({ error: "Movie not found." }, { status: 404 });
+    }
+
+    const enrich = new URL(request.url).searchParams.get("enrich") !== "0";
+    if (enrich && (!movie.imdbId || movie.genres.length === 0)) {
+      try {
+        movie = (await enrichMovieFromImdb(id)) ?? movie;
+      } catch (error) {
+        console.error("enrich on get failed", error);
+      }
+    }
+
+    return NextResponse.json({ movie });
+  } catch (error) {
+    console.error("get movie failed", error);
+    return NextResponse.json(
+      { error: "Could not load that movie." },
+      { status: 500 },
+    );
+  }
+}
 
 export async function PATCH(
   request: Request,
@@ -20,18 +63,70 @@ export async function PATCH(
       return NextResponse.json({ error: "Invalid movie id." }, { status: 400 });
     }
 
-    const body = (await request.json()) as { format?: unknown };
-    if (!isMediaFormat(body.format)) {
+    const body = (await request.json()) as {
+      format?: unknown;
+      watched?: unknown;
+      watchedAt?: unknown;
+      tags?: unknown;
+      genres?: unknown;
+    };
+
+    if (body.format !== undefined && !isMediaFormat(body.format)) {
       return NextResponse.json(
-        { error: 'Send { format: "dvd"|"bluray"|"vhs"|"unknown" }.' },
+        { error: 'format must be "dvd"|"bluray"|"vhs"|"unknown".' },
+        { status: 400 },
+      );
+    }
+    if (body.watched !== undefined && typeof body.watched !== "boolean") {
+      return NextResponse.json(
+        { error: "watched must be a boolean." },
+        { status: 400 },
+      );
+    }
+    if (
+      body.watchedAt !== undefined &&
+      body.watchedAt !== null &&
+      typeof body.watchedAt !== "string"
+    ) {
+      return NextResponse.json(
+        { error: "watchedAt must be an ISO date string or null." },
+        { status: 400 },
+      );
+    }
+    if (
+      body.tags !== undefined &&
+      (!Array.isArray(body.tags) || body.tags.some((t) => typeof t !== "string"))
+    ) {
+      return NextResponse.json(
+        { error: "tags must be a string array." },
+        { status: 400 },
+      );
+    }
+    if (
+      body.genres !== undefined &&
+      (!Array.isArray(body.genres) ||
+        body.genres.some((t) => typeof t !== "string"))
+    ) {
+      return NextResponse.json(
+        { error: "genres must be a string array." },
         { status: 400 },
       );
     }
 
-    const movie = updateMovieFormat(id, body.format);
+    const movie = updateMovie(id, {
+      format: isMediaFormat(body.format) ? body.format : undefined,
+      watched: typeof body.watched === "boolean" ? body.watched : undefined,
+      watchedAt:
+        body.watchedAt === undefined
+          ? undefined
+          : (body.watchedAt as string | null),
+      tags: Array.isArray(body.tags) ? (body.tags as string[]) : undefined,
+      genres: Array.isArray(body.genres) ? (body.genres as string[]) : undefined,
+    });
+
     if (!movie) {
       return NextResponse.json(
-        { error: "Could not update format (movie missing or duplicate)." },
+        { error: "Could not update movie (missing or conflict)." },
         { status: 409 },
       );
     }
