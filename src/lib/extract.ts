@@ -1,15 +1,21 @@
+import { extractTitlesWithOllama, isOllamaAvailable } from "./ollama";
 import { extractTitlesWithTesseract } from "./ocr";
-import { extractTitlesWithVision } from "./vision";
+import { extractTitlesWithGrok, getXaiApiKey } from "./vision";
 
-export type ScanEngine = "vision" | "tesseract";
+export type ScanEngine = "grok" | "ollama" | "tesseract";
 
 export async function extractTitlesFromImage(params: {
   buffer: Buffer;
   mimeType: string;
 }): Promise<{ titles: string[]; engine: ScanEngine }> {
-  if (process.env.OPENAI_API_KEY?.trim()) {
-    const titles = await extractTitlesWithVision(params);
-    return { titles, engine: "vision" };
+  if (getXaiApiKey()) {
+    const titles = await extractTitlesWithGrok(params);
+    return { titles, engine: "grok" };
+  }
+
+  if (await isOllamaAvailable()) {
+    const titles = await extractTitlesWithOllama({ buffer: params.buffer });
+    return { titles, engine: "ollama" };
   }
 
   const titles = await extractTitlesWithTesseract({ buffer: params.buffer });

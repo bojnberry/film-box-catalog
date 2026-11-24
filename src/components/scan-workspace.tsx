@@ -13,7 +13,9 @@ export function ScanWorkspace() {
   const [titles, setTitles] = useState<string[]>([]);
   const [state, setState] = useState<ScanState>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [engine, setEngine] = useState<"vision" | "tesseract" | null>(null);
+  const [engine, setEngine] = useState<"grok" | "ollama" | "tesseract" | null>(
+    null,
+  );
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
@@ -41,7 +43,7 @@ export function ScanWorkspace() {
       const res = await fetch("/api/scan", { method: "POST", body: formData });
       const data = (await res.json()) as {
         titles?: string[];
-        engine?: "vision" | "tesseract";
+        engine?: "grok" | "ollama" | "tesseract";
         error?: string;
       };
 
@@ -121,8 +123,8 @@ export function ScanWorkspace() {
           Scan a shelf
         </h1>
         <p className="mt-3 max-w-xl text-base text-[var(--film-muted)] sm:text-lg">
-          Drop a photo of movie boxes or spines. With an OpenAI key we use Vision
-          (best for angled spines); otherwise local Tesseract. Confirm titles,
+          Drop a photo of movie boxes or spines. Prefers Grok Vision (xAI API),
+          then local Ollama if running, otherwise Tesseract. Confirm titles,
           then save to your library.
         </p>
       </section>
@@ -196,9 +198,11 @@ export function ScanWorkspace() {
               </p>
             </div>
             <span className="rounded-md border border-[var(--film-amber)]/40 bg-[var(--film-amber)]/10 px-2.5 py-1 text-xs text-[var(--film-amber)]">
-              {engine === "vision"
-                ? "Vision — edit anything that looks off"
-                : "Offline OCR — add OPENAI_API_KEY for much better reads"}
+              {engine === "grok"
+                ? "Grok Vision — edit anything that looks off"
+                : engine === "ollama"
+                  ? "Ollama — edit anything that looks off"
+                  : "Tesseract — set XAI_API_KEY or run Ollama for better reads"}
             </span>
           </div>
 

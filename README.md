@@ -2,17 +2,18 @@
 
 Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles, confirm them, and keep a searchable library in a SQLite file on your machine.
 
-## How scanning works
+## How scanning works (in order)
 
-1. **OpenAI Vision** (recommended) when `OPENAI_API_KEY` is set — much better on angled spines and mixed fonts  
-2. **Local Tesseract OCR** otherwise — no key needed, but expect more cleanup on the confirm screen  
+1. **Grok Vision (xAI API)** when `XAI_API_KEY` is set — best for angled spines  
+2. **Ollama** if a local daemon is running (e.g. `llava`) — free, fully on your Mac  
+3. **Tesseract OCR** otherwise — no setup, but weaker on shelves  
 
-Offline mode preprocesses the photo (contrast / sharpen / upscale) and tries multiple rotations before reading text.
+> ChatGPT / Grok chat / Copilot subscriptions are **not** API keys. For Grok Vision you need a key from [console.x.ai](https://console.x.ai).
 
 ## Features
 
 - Upload a shelf photo (JPEG, PNG, WebP, GIF)
-- Vision or Tesseract extracts candidate titles
+- Grok, Ollama, or Tesseract extracts candidate titles
 - Review, edit, or remove reads before saving
 - Searchable SQLite library with manual add and delete
 
@@ -21,25 +22,43 @@ Offline mode preprocesses the photo (contrast / sharpen / upscale) and tries mul
 ```bash
 npm install
 cp .env.example .env.local
-# set OPENAI_API_KEY for good shelf reads
 npm run dev
 ```
 
 Open [http://localhost:3456](http://localhost:3456).
 
-If you use Tesseract only, the first scan downloads English language data (cached under `data/tessdata`).
+### Option A — Grok Vision (recommended)
 
-### Tips for better reads
+1. Create an API key at [console.x.ai](https://console.x.ai) (pay-as-you-go; separate from grok.com chat)
+2. Put it in `.env.local`:
 
-- Prefer **Vision** for real shelves (`OPENAI_API_KEY` in `.env.local`)
-- Shoot spines as straight-on and sharp as you can
-- Always review the confirm list before adding to the library
+```bash
+XAI_API_KEY=xai-...
+```
+
+### Option B — Free local Ollama
+
+```bash
+# https://ollama.com
+ollama pull llava
+ollama serve   # if it is not already running
+```
+
+No key needed. The app detects `http://127.0.0.1:11434` automatically.
+
+### Option C — Tesseract only
+
+Do nothing extra. Expect more cleanup on the confirm screen.
 
 ### Environment
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `OPENAI_API_KEY` | Recommended | Enables Vision scanning |
+| `XAI_API_KEY` | Recommended | xAI API key for Grok Vision |
+| `GROK_API_KEY` | No | Alias for `XAI_API_KEY` |
+| `XAI_VISION_MODEL` | No | Default `grok-2-vision-1212` |
+| `OLLAMA_BASE_URL` | No | Default `http://127.0.0.1:11434` |
+| `OLLAMA_VISION_MODEL` | No | Default `llava` |
 | `SQLITE_PATH` | No | SQLite file path (default `data/movies.db`) |
 
 ## Scripts

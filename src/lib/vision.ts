@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import { normalizeTitle } from "./normalize";
 
-const SCAN_PROMPT = `You are reading movie titles from a photo of physical movie boxes, DVD/Blu-ray cases, or shelf spines.
+export const SCAN_PROMPT = `You are reading movie titles from a photo of physical movie boxes, DVD/Blu-ray cases, or shelf spines.
 Return ONLY a JSON array of strings — each string is one movie title you can clearly read.
 Rules:
 - Prefer the main theatrical title (not studio names, formats like "Blu-ray", ratings, or barcodes).
@@ -10,7 +10,7 @@ Rules:
 - If nothing is readable, return [].
 - No markdown, no commentary — JSON array only.`;
 
-function parseTitles(content: string): string[] {
+export function parseTitles(content: string): string[] {
   const trimmed = content.trim();
   const jsonMatch = trimmed.match(/\[[\s\S]*\]/);
   if (!jsonMatch) return [];
@@ -32,20 +32,35 @@ function parseTitles(content: string): string[] {
   return titles;
 }
 
-export async function extractTitlesWithVision(params: {
+export function getXaiApiKey(): string | undefined {
+  return (
+    process.env.XAI_API_KEY?.trim() ||
+    process.env.GROK_API_KEY?.trim() ||
+    undefined
+  );
+}
+
+/** Grok vision via xAI (OpenAI-compatible). Requires XAI_API_KEY from console.x.ai — not your Grok chat login. */
+export async function extractTitlesWithGrok(params: {
   buffer: Buffer;
   mimeType: string;
 }): Promise<string[]> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  const apiKey = getXaiApiKey();
   if (!apiKey) {
-    throw new Error("OPENAI_API_KEY is not set");
+    throw new Error("XAI_API_KEY is not set");
   }
 
-  const client = new OpenAI({ apiKey });
+  const model =
+    process.env.XAI_VISION_MODEL?.trim() || "grok-2-vision-1212";
+
+  const client = new OpenAI({
+    apiKey,
+    baseURL: "https://api.x.ai/v1",
+  });
   const dataUrl = `data:${params.mimeType};base64,${params.buffer.toString("base64")}`;
 
   const response = await client.chat.completions.create({
-    model: "gpt-4o-mini",
+    model,
     temperature: 0,
     messages: [
       {
