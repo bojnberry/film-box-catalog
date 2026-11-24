@@ -54,9 +54,10 @@ export async function POST(request: Request) {
     return NextResponse.json(result);
   } catch (error) {
     console.error("scan failed", error);
-    return NextResponse.json(
-      { error: "Could not read movie titles from that image." },
-      { status: 500 },
-    );
+    const message =
+      error instanceof Error && error.message
+        ? error.message
+        : "Could not read movie titles from that image.";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

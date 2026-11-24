@@ -56,7 +56,7 @@ Do nothing extra. Expect more cleanup on the confirm screen.
 | --- | --- | --- |
 | `XAI_API_KEY` | Recommended | xAI API key for Grok Vision |
 | `GROK_API_KEY` | No | Alias for `XAI_API_KEY` |
-| `XAI_VISION_MODEL` | No | Default `grok-2-vision-1212` |
+| `XAI_VISION_MODEL` | No | Default `grok-4.7` |
 | `OLLAMA_BASE_URL` | No | Default `http://127.0.0.1:11434` |
 | `OLLAMA_VISION_MODEL` | No | Default `llava` |
 | `SQLITE_PATH` | No | SQLite file path (default `data/movies.db`) |

@@ -16,6 +16,7 @@ export function ScanWorkspace() {
   const [engine, setEngine] = useState<"grok" | "ollama" | "tesseract" | null>(
     null,
   );
+  const [warning, setWarning] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
@@ -23,6 +24,7 @@ export function ScanWorkspace() {
     setTitles([]);
     setState("idle");
     setEngine(null);
+    setWarning(null);
     setSaveMessage(null);
   }
 
@@ -31,6 +33,7 @@ export function ScanWorkspace() {
     setError(null);
     setSaveMessage(null);
     setEngine(null);
+    setWarning(null);
 
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(URL.createObjectURL(file));
@@ -44,6 +47,7 @@ export function ScanWorkspace() {
       const data = (await res.json()) as {
         titles?: string[];
         engine?: "grok" | "ollama" | "tesseract";
+        warning?: string;
         error?: string;
       };
 
@@ -54,6 +58,7 @@ export function ScanWorkspace() {
       const nextTitles = data.titles ?? [];
       setTitles(nextTitles.length ? nextTitles : [""]);
       setEngine(data.engine ?? "tesseract");
+      setWarning(data.warning ?? null);
       setState("review");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Scan failed.");
@@ -182,6 +187,15 @@ export function ScanWorkspace() {
           className="rounded-lg border border-red-500/30 bg-red-950/40 px-4 py-3 text-sm text-red-200"
         >
           {error}
+        </p>
+      ) : null}
+
+      {warning ? (
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--film-amber)]/40 bg-[var(--film-amber)]/10 px-4 py-3 text-sm text-[var(--film-cream)]"
+        >
+          Grok Vision failed, fell back to {engine ?? "OCR"}: {warning}
         </p>
       ) : null}
 
