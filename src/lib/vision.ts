@@ -1,23 +1,89 @@
 import OpenAI from "openai";
 import sharp from "sharp";
-import { parseMediaFormat } from "./format";
+import {
+  applyFormatHints,
+  parseMediaFormat,
+  type MediaFormat,
+} from "./format";
 import { normalizeTitle } from "./normalize";
 import type { ScannedTitle } from "./scan-types";
 
-export const SCAN_PROMPT = `You are reading movie titles from a photo of physical movie boxes, DVD/Blu-ray cases, VHS tapes, or shelf spines.
-Return ONLY a JSON array of objects with this shape:
-[{"title":"Movie Name","format":"dvd"|"bluray"|"vhs"|"unknown"}]
-Rules:
-- Prefer the main theatrical title (not studio names, ratings, or barcodes).
-- Set format from packaging cues: DVD logo/case, Blu-ray / 4K UHD, or VHS tape/clamshell.
-- If format is unclear, use "unknown".
-- Keep titles as written on the box when possible.
-- Skip unreadable or uncertain text.
-- If nothing is readable, return [].
-- No markdown, no commentary — JSON array only.`;
+export const SCAN_PROMPT = `You are identifying physical movie media from a photo of boxes, cases, spines, or tapes.
+
+Return ONLY valid JSON (no markdown) with this shape:
+{
+  "shelfFormat": "dvd" | "bluray" | "vhs" | "unknown",
+  "titles": [{"title":"Movie Name","format":"dvd"|"bluray"|"vhs"|"unknown"}]
+}
+
+How to set format — be aggressive when packaging evidence is present:
+- "bluray" if you see Blu-ray / BLU-RAY / BD / 4K Ultra HD / UHD branding, slim Blu-ray case proportions, or blue-ish spine banners typical of Blu-ray.
+- "dvd" if you see DVD / DVD VIDEO logos or classic DVD case art.
+- "vhs" if these are videotape shells/clamshells (much thicker/boxier than disc cases), or VHS / Video Home System labeling.
+- If the whole shelf/photo is clearly one media type, set shelfFormat to that type AND set every title's format to match.
+- Only use "unknown" when there is truly no packaging cue.
+
+Title rules:
+- Prefer the main theatrical title (not studio names, ratings, barcodes, or the words DVD/Blu-ray/VHS themselves).
+- Skip unreadable text.
+- If nothing is readable, return {"shelfFormat":"unknown","titles":[]}.`;
+
+function parseTitleItem(item: unknown): ScannedTitle | null {
+  let title = "";
+  let format: MediaFormat = "unknown";
+
+  if (typeof item === "string") {
+    title = item.trim();
+  } else if (item && typeof item === "object") {
+    const obj = item as { title?: unknown; format?: unknown; name?: unknown };
+    if (typeof obj.title === "string") title = obj.title.trim();
+    else if (typeof obj.name === "string") title = obj.name.trim();
+    format = parseMediaFormat(obj.format);
+  }
+
+  if (!title || !normalizeTitle(title)) return null;
+  return { title, format };
+}
 
 export function parseTitles(content: string): ScannedTitle[] {
   const trimmed = content.trim();
+
+  // Prefer object wrapper with shelfFormat
+  const objectMatch = trimmed.match(/\{[\s\S]*\}/);
+  if (objectMatch) {
+    try {
+      const parsed = JSON.parse(objectMatch[0]) as {
+        shelfFormat?: unknown;
+        titles?: unknown;
+        movies?: unknown;
+      };
+      const list = Array.isArray(parsed.titles)
+        ? parsed.titles
+        : Array.isArray(parsed.movies)
+          ? parsed.movies
+          : null;
+      if (list) {
+        const shelfFormat = parseMediaFormat(parsed.shelfFormat);
+        const titles: ScannedTitle[] = [];
+        const seen = new Set<string>();
+        for (const item of list) {
+          const row = parseTitleItem(item);
+          if (!row) continue;
+          const key = `${normalizeTitle(row.title)}::${row.format}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          titles.push(row);
+        }
+        return applyFormatHints(titles, {
+          shelfFormat: shelfFormat === "unknown" ? null : shelfFormat,
+          rawText: trimmed,
+        });
+      }
+    } catch {
+      // fall through to array parsing
+    }
+  }
+
   const jsonMatch = trimmed.match(/\[[\s\S]*\]/);
   if (!jsonMatch) return [];
 
@@ -32,25 +98,15 @@ export function parseTitles(content: string): ScannedTitle[] {
   const seen = new Set<string>();
   const titles: ScannedTitle[] = [];
   for (const item of parsed) {
-    let title = "";
-    let format = parseMediaFormat("unknown");
-
-    if (typeof item === "string") {
-      title = item.trim();
-    } else if (item && typeof item === "object") {
-      const obj = item as { title?: unknown; format?: unknown; name?: unknown };
-      if (typeof obj.title === "string") title = obj.title.trim();
-      else if (typeof obj.name === "string") title = obj.name.trim();
-      format = parseMediaFormat(obj.format);
-    }
-
-    if (!title) continue;
-    const key = `${normalizeTitle(title)}::${format}`;
-    if (!normalizeTitle(title) || seen.has(key)) continue;
+    const row = parseTitleItem(item);
+    if (!row) continue;
+    const key = `${normalizeTitle(row.title)}::${row.format}`;
+    if (seen.has(key)) continue;
     seen.add(key);
-    titles.push({ title, format });
+    titles.push(row);
   }
-  return titles;
+
+  return applyFormatHints(titles, { rawText: trimmed });
 }
 
 export function getXaiApiKey(): string | undefined {

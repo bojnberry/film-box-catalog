@@ -1,6 +1,7 @@
 import path from "node:path";
 import sharp from "sharp";
 import { createWorker, OEM, PSM, type Worker } from "tesseract.js";
+import { applyFormatHints } from "./format";
 import { normalizeTitle } from "./normalize";
 import type { ScannedTitle } from "./scan-types";
 
@@ -114,10 +115,13 @@ export async function extractTitlesWithTesseract(params: {
   const worker = await getWorker();
   const variants = await preprocessVariants(params.buffer);
   const batches: ScannedTitle[][] = [];
+  const rawChunks: string[] = [];
 
   for (const image of variants) {
     const { data } = await worker.recognize(image);
-    batches.push(titlesFromOcrText(data.text ?? ""));
+    const text = data.text ?? "";
+    rawChunks.push(text);
+    batches.push(titlesFromOcrText(text));
   }
 
   // Also try vertical block mode on the upright image — helps some spines
@@ -126,6 +130,7 @@ export async function extractTitlesWithTesseract(params: {
     preserve_interword_spaces: "1",
   });
   const { data: vertical } = await worker.recognize(variants[0]);
+  rawChunks.push(vertical.text ?? "");
   batches.push(titlesFromOcrText(vertical.text ?? ""));
 
   // Restore default for the next request
@@ -134,5 +139,7 @@ export async function extractTitlesWithTesseract(params: {
     preserve_interword_spaces: "1",
   });
 
-  return mergeTitles(batches);
+  return applyFormatHints(mergeTitles(batches), {
+    rawText: rawChunks.join("\n"),
+  });
 }
