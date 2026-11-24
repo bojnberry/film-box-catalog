@@ -2,12 +2,15 @@
 
 import { useDeferredValue, useEffect, useState, useTransition } from "react";
 import { Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FORMAT_LABELS, type MediaFormat } from "@/lib/format";
 
 type Movie = {
   id: number;
   title: string;
+  format: MediaFormat;
   source: "scan" | "manual";
   createdAt: string | number | Date;
 };
@@ -15,18 +18,22 @@ type Movie = {
 export function LibraryWorkspace() {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
+  const [formatFilter, setFormatFilter] = useState<MediaFormat | "all">("all");
+  const deferredFormat = useDeferredValue(formatFilter);
   const [movies, setMovies] = useState<Movie[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [manualTitle, setManualTitle] = useState("");
+  const [manualFormat, setManualFormat] = useState<MediaFormat>("unknown");
   const [isPending, startTransition] = useTransition();
 
-  async function loadMovies(q: string) {
+  async function loadMovies(q: string, format: MediaFormat | "all") {
     setError(null);
     setLoading(true);
     try {
       const params = new URLSearchParams();
       if (q.trim()) params.set("q", q.trim());
+      if (format !== "all") params.set("format", format);
       const res = await fetch(`/api/movies?${params.toString()}`);
       const data = (await res.json()) as { movies?: Movie[]; error?: string };
       if (!res.ok) throw new Error(data.error || "Could not load library.");
@@ -41,9 +48,9 @@ export function LibraryWorkspace() {
 
   useEffect(() => {
     startTransition(() => {
-      void loadMovies(deferredQuery);
+      void loadMovies(deferredQuery, deferredFormat);
     });
-  }, [deferredQuery]);
+  }, [deferredQuery, deferredFormat]);
 
   async function addManual() {
     const title = manualTitle.trim();
@@ -53,7 +60,10 @@ export function LibraryWorkspace() {
       const res = await fetch("/api/movies", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ titles: [title], source: "manual" }),
+        body: JSON.stringify({
+          movies: [{ title, format: manualFormat }],
+          source: "manual",
+        }),
       });
       const data = (await res.json()) as {
         insertedCount?: number;
@@ -62,13 +72,33 @@ export function LibraryWorkspace() {
       };
       if (!res.ok) throw new Error(data.error || "Could not add title.");
       if ((data.insertedCount ?? 0) === 0) {
-        setError("That title is already in your library.");
+        setError("That title + format is already in your library.");
       } else {
         setManualTitle("");
-        await loadMovies(query);
+        await loadMovies(query, formatFilter);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add title.");
+    }
+  }
+
+  async function changeFormat(id: number, format: MediaFormat) {
+    setError(null);
+    try {
+      const res = await fetch(`/api/movies/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format }),
+      });
+      const data = (await res.json()) as { movie?: Movie; error?: string };
+      if (!res.ok) throw new Error(data.error || "Could not update format.");
+      if (data.movie) {
+        setMovies((prev) =>
+          prev.map((m) => (m.id === id ? { ...m, format: data.movie!.format } : m)),
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update format.");
     }
   }
 
@@ -91,20 +121,36 @@ export function LibraryWorkspace() {
           Library
         </h1>
         <p className="mt-3 max-w-xl text-base text-[var(--film-muted)] sm:text-lg">
-          Search everything you have already scanned or typed in by hand.
+          Search by title and filter by DVD, Blu-ray, or VHS.
         </p>
       </section>
 
       <section className="animate-fade-up-delay space-y-4">
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[var(--film-muted)]" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search titles…"
-            className="h-11 border-[var(--film-line)] bg-[var(--film-panel)] pl-10 text-[var(--film-cream)] placeholder:text-[var(--film-muted)]/60"
-            aria-label="Search movies"
-          />
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[var(--film-muted)]" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search titles…"
+              className="h-11 border-[var(--film-line)] bg-[var(--film-panel)] pl-10 text-[var(--film-cream)] placeholder:text-[var(--film-muted)]/60"
+              aria-label="Search movies"
+            />
+          </div>
+          <select
+            value={formatFilter}
+            onChange={(e) =>
+              setFormatFilter(e.target.value as MediaFormat | "all")
+            }
+            aria-label="Filter by format"
+            className="h-11 rounded-lg border border-[var(--film-line)] bg-[var(--film-panel)] px-3 text-sm text-[var(--film-cream)] outline-none focus-visible:border-[var(--film-amber)] sm:w-40"
+          >
+            <option value="all">All formats</option>
+            <option value="dvd">{FORMAT_LABELS.dvd}</option>
+            <option value="bluray">{FORMAT_LABELS.bluray}</option>
+            <option value="vhs">{FORMAT_LABELS.vhs}</option>
+            <option value="unknown">{FORMAT_LABELS.unknown}</option>
+          </select>
         </div>
 
         <form
@@ -119,6 +165,11 @@ export function LibraryWorkspace() {
             onChange={(e) => setManualTitle(e.target.value)}
             placeholder="Add a title manually"
             className="h-10 border-[var(--film-line)] bg-[var(--film-panel)] text-[var(--film-cream)] placeholder:text-[var(--film-muted)]/60"
+          />
+          <FormatSelect
+            value={manualFormat}
+            onChange={setManualFormat}
+            className="w-full sm:w-32"
           />
           <Button
             type="submit"
@@ -146,11 +197,13 @@ export function LibraryWorkspace() {
         ) : movies.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-[var(--film-line)] px-6 py-14 text-center">
             <p className="font-[family-name:var(--font-display)] text-xl tracking-[0.1em] text-[var(--film-cream)] uppercase">
-              {query.trim() ? "No matches" : "Shelf is empty"}
+              {query.trim() || formatFilter !== "all"
+                ? "No matches"
+                : "Shelf is empty"}
             </p>
             <p className="mt-2 text-sm text-[var(--film-muted)]">
-              {query.trim()
-                ? "Try another search, or clear the box to see everything."
+              {query.trim() || formatFilter !== "all"
+                ? "Try another search or format filter."
                 : "Scan a photo on the home page, or add a title above."}
             </p>
           </div>
@@ -159,24 +212,32 @@ export function LibraryWorkspace() {
             {movies.map((movie) => (
               <li
                 key={movie.id}
-                className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-white/[0.03]"
+                className="flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between"
               >
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="truncate text-[var(--film-cream)]">{movie.title}</p>
                   <p className="text-xs tracking-wide text-[var(--film-muted)] uppercase">
                     {movie.source}
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Delete ${movie.title}`}
-                  onClick={() => void removeMovie(movie.id)}
-                  className="shrink-0 text-[var(--film-muted)] hover:text-red-300"
-                >
-                  <Trash2 className="size-4" />
-                </Button>
+                <div className="flex items-center gap-2">
+                  <FormatSelect
+                    value={movie.format ?? "unknown"}
+                    onChange={(format) => void changeFormat(movie.id, format)}
+                    className="w-full sm:w-32"
+                    aria-label={`Format for ${movie.title}`}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Delete ${movie.title}`}
+                    onClick={() => void removeMovie(movie.id)}
+                    className="shrink-0 text-[var(--film-muted)] hover:text-red-300"
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>

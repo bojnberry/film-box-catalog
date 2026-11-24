@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireViewer } from "@/lib/auth";
-import { addMovies, listMovies } from "@/lib/movies";
+import { isMediaFormat, parseMediaFormat, type MediaFormat } from "@/lib/format";
+import { addMovies, listMovies, type MovieInput } from "@/lib/movies";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,10 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const q = searchParams.get("q") ?? undefined;
-    const movies = listMovies(q);
+    const formatParam = searchParams.get("format");
+    const format =
+      formatParam && isMediaFormat(formatParam) ? formatParam : undefined;
+    const movies = listMovies(q, format);
     return NextResponse.json({ movies });
   } catch (error) {
     console.error("list movies failed", error);
@@ -23,6 +27,34 @@ export async function GET(request: Request) {
   }
 }
 
+function parseMovieInputs(body: {
+  titles?: unknown;
+  movies?: unknown;
+}): MovieInput[] | null {
+  if (Array.isArray(body.movies)) {
+    const items: MovieInput[] = [];
+    for (const item of body.movies) {
+      if (!item || typeof item !== "object") return null;
+      const row = item as { title?: unknown; format?: unknown };
+      if (typeof row.title !== "string") return null;
+      items.push({
+        title: row.title,
+        format: parseMediaFormat(row.format),
+      });
+    }
+    return items;
+  }
+
+  if (Array.isArray(body.titles) && body.titles.every((t) => typeof t === "string")) {
+    return (body.titles as string[]).map((title) => ({
+      title,
+      format: "unknown" as MediaFormat,
+    }));
+  }
+
+  return null;
+}
+
 export async function POST(request: Request) {
   const viewer = await requireViewer(request);
   if (viewer instanceof Response) return viewer;
@@ -30,18 +62,23 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
       titles?: unknown;
+      movies?: unknown;
       source?: unknown;
     };
 
-    if (!Array.isArray(body.titles) || body.titles.some((t) => typeof t !== "string")) {
+    const inputs = parseMovieInputs(body);
+    if (!inputs) {
       return NextResponse.json(
-        { error: "Send { titles: string[] }." },
+        {
+          error:
+            'Send { movies: [{ title: string, format?: "dvd"|"bluray"|"vhs"|"unknown" }] }.',
+        },
         { status: 400 },
       );
     }
 
     const source = body.source === "manual" ? "manual" : "scan";
-    const { inserted, skipped } = addMovies(body.titles, source);
+    const { inserted, skipped } = addMovies(inputs, source);
 
     return NextResponse.json({
       inserted,

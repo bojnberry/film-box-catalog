@@ -2,6 +2,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { createWorker, OEM, PSM, type Worker } from "tesseract.js";
 import { normalizeTitle } from "./normalize";
+import type { ScannedTitle } from "./scan-types";
 
 const TESSDATA_CACHE = path.join(process.cwd(), "data", "tessdata");
 
@@ -34,9 +35,9 @@ function looksLikeTitle(line: string): boolean {
   return true;
 }
 
-export function titlesFromOcrText(text: string): string[] {
+export function titlesFromOcrText(text: string): ScannedTitle[] {
   const seen = new Set<string>();
-  const titles: string[] = [];
+  const titles: ScannedTitle[] = [];
 
   for (const raw of text.split(/\r?\n/)) {
     const line = cleanLine(raw);
@@ -45,7 +46,7 @@ export function titlesFromOcrText(text: string): string[] {
     const key = normalizeTitle(line);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    titles.push(line);
+    titles.push({ title: line, format: "unknown" });
   }
 
   return titles;
@@ -93,15 +94,15 @@ async function preprocessVariants(buffer: Buffer): Promise<Buffer[]> {
   return [prepared, rotated90, rotated270];
 }
 
-function mergeTitles(batches: string[][]): string[] {
+function mergeTitles(batches: ScannedTitle[][]): ScannedTitle[] {
   const seen = new Set<string>();
-  const titles: string[] = [];
+  const titles: ScannedTitle[] = [];
   for (const batch of batches) {
-    for (const title of batch) {
-      const key = normalizeTitle(title);
-      if (!key || seen.has(key)) continue;
+    for (const item of batch) {
+      const key = `${normalizeTitle(item.title)}::${item.format}`;
+      if (!normalizeTitle(item.title) || seen.has(key)) continue;
       seen.add(key);
-      titles.push(title);
+      titles.push(item);
     }
   }
   return titles;
@@ -109,10 +110,10 @@ function mergeTitles(batches: string[][]): string[] {
 
 export async function extractTitlesWithTesseract(params: {
   buffer: Buffer;
-}): Promise<string[]> {
+}): Promise<ScannedTitle[]> {
   const worker = await getWorker();
   const variants = await preprocessVariants(params.buffer);
-  const batches: string[][] = [];
+  const batches: ScannedTitle[][] = [];
 
   for (const image of variants) {
     const { data } = await worker.recognize(image);

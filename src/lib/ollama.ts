@@ -1,3 +1,4 @@
+import type { ScannedTitle } from "./scan-types";
 import { parseTitles, SCAN_PROMPT } from "./vision";
 
 function ollamaBaseUrl(): string {
@@ -26,7 +27,7 @@ export async function isOllamaAvailable(): Promise<boolean> {
 /** Free local vision via Ollama (e.g. `ollama pull llava`). */
 export async function extractTitlesWithOllama(params: {
   buffer: Buffer;
-}): Promise<string[]> {
+}): Promise<ScannedTitle[]> {
   const model = getOllamaModel();
   const images = [params.buffer.toString("base64")];
 

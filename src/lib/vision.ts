@@ -1,34 +1,54 @@
 import OpenAI from "openai";
 import sharp from "sharp";
+import { parseMediaFormat } from "./format";
 import { normalizeTitle } from "./normalize";
+import type { ScannedTitle } from "./scan-types";
 
-export const SCAN_PROMPT = `You are reading movie titles from a photo of physical movie boxes, DVD/Blu-ray cases, or shelf spines.
-Return ONLY a JSON array of strings — each string is one movie title you can clearly read.
+export const SCAN_PROMPT = `You are reading movie titles from a photo of physical movie boxes, DVD/Blu-ray cases, VHS tapes, or shelf spines.
+Return ONLY a JSON array of objects with this shape:
+[{"title":"Movie Name","format":"dvd"|"bluray"|"vhs"|"unknown"}]
 Rules:
-- Prefer the main theatrical title (not studio names, formats like "Blu-ray", ratings, or barcodes).
+- Prefer the main theatrical title (not studio names, ratings, or barcodes).
+- Set format from packaging cues: DVD logo/case, Blu-ray / 4K UHD, or VHS tape/clamshell.
+- If format is unclear, use "unknown".
 - Keep titles as written on the box when possible.
 - Skip unreadable or uncertain text.
 - If nothing is readable, return [].
 - No markdown, no commentary — JSON array only.`;
 
-export function parseTitles(content: string): string[] {
+export function parseTitles(content: string): ScannedTitle[] {
   const trimmed = content.trim();
   const jsonMatch = trimmed.match(/\[[\s\S]*\]/);
   if (!jsonMatch) return [];
 
-  const parsed = JSON.parse(jsonMatch[0]) as unknown;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonMatch[0]) as unknown;
+  } catch {
+    return [];
+  }
   if (!Array.isArray(parsed)) return [];
 
   const seen = new Set<string>();
-  const titles: string[] = [];
+  const titles: ScannedTitle[] = [];
   for (const item of parsed) {
-    if (typeof item !== "string") continue;
-    const title = item.trim();
+    let title = "";
+    let format = parseMediaFormat("unknown");
+
+    if (typeof item === "string") {
+      title = item.trim();
+    } else if (item && typeof item === "object") {
+      const obj = item as { title?: unknown; format?: unknown; name?: unknown };
+      if (typeof obj.title === "string") title = obj.title.trim();
+      else if (typeof obj.name === "string") title = obj.name.trim();
+      format = parseMediaFormat(obj.format);
+    }
+
     if (!title) continue;
-    const key = normalizeTitle(title);
-    if (!key || seen.has(key)) continue;
+    const key = `${normalizeTitle(title)}::${format}`;
+    if (!normalizeTitle(title) || seen.has(key)) continue;
     seen.add(key);
-    titles.push(title);
+    titles.push({ title, format });
   }
   return titles;
 }
@@ -78,7 +98,7 @@ function formatXaiError(error: unknown): string {
 export async function extractTitlesWithGrok(params: {
   buffer: Buffer;
   mimeType: string;
-}): Promise<string[]> {
+}): Promise<ScannedTitle[]> {
   const apiKey = getXaiApiKey();
   if (!apiKey) {
     throw new Error("XAI_API_KEY is not set");

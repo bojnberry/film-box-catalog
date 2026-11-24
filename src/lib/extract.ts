@@ -1,5 +1,6 @@
 import { extractTitlesWithOllama, isOllamaAvailable } from "./ollama";
 import { extractTitlesWithTesseract } from "./ocr";
+import type { ScannedTitle } from "./scan-types";
 import { extractTitlesWithGrok, getXaiApiKey } from "./vision";
 
 export type ScanEngine = "grok" | "ollama" | "tesseract";
@@ -7,7 +8,11 @@ export type ScanEngine = "grok" | "ollama" | "tesseract";
 export async function extractTitlesFromImage(params: {
   buffer: Buffer;
   mimeType: string;
-}): Promise<{ titles: string[]; engine: ScanEngine; warning?: string }> {
+}): Promise<{
+  titles: ScannedTitle[];
+  engine: ScanEngine;
+  warning?: string;
+}> {
   if (getXaiApiKey()) {
     try {
       const titles = await extractTitlesWithGrok(params);
@@ -15,7 +20,6 @@ export async function extractTitlesFromImage(params: {
     } catch (error) {
       const warning =
         error instanceof Error ? error.message : "Grok Vision failed.";
-      // Fall through to Ollama / Tesseract so the app still works
       if (await isOllamaAvailable()) {
         const titles = await extractTitlesWithOllama({ buffer: params.buffer });
         return { titles, engine: "ollama", warning };
