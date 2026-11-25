@@ -297,6 +297,12 @@ export function LibraryWorkspace() {
           </select>
         </div>
 
+        {ownershipFilter === "same-format" && (
+          <p className="text-sm text-[var(--film-muted)]">
+            Includes possible matches when film identity is uncertain.
+          </p>
+        )}
+
         <form
           className="flex flex-col gap-2 sm:flex-row"
           onSubmit={(e) => {
@@ -412,8 +418,15 @@ export function LibraryWorkspace() {
                       {MEDIA_FORMATS.filter((format) => movie.ownership.confirmed[format] > 0)
                         .map((format) => `${movie.ownership.confirmed[format]} ${FORMAT_LABELS[format]}`)
                         .join(" · ")}
-                      {Object.values(movie.ownership.possible).some(Boolean) && " · Possible matches"}
                     </p>
+                    {Object.values(movie.ownership.possible).some(Boolean) && (
+                      <p className="mt-1 text-xs text-[var(--film-muted)]">
+                        Possible matches · {MEDIA_FORMATS
+                          .filter((format) => movie.ownership.possible[format] > 0)
+                          .map((format) => `${movie.ownership.possible[format]} ${FORMAT_LABELS[format]}`)
+                          .join(" · ")}
+                      </p>
+                    )}
                   </div>
 
                   <div className="ml-7 flex w-full flex-wrap items-center gap-2 sm:ml-0 sm:w-auto">

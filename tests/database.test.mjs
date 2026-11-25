@@ -101,7 +101,7 @@ test("matching distinguishes IMDb conflicts, different years, and uncertain titl
   assert.equal(createOwnershipLookup([first, other])(base).possible.dvd, 1);
 });
 
-test("ownership filters use the whole collection and exclude ambiguous matches", (context) => {
+test("same-format filter surfaces possible copies without confirming their identity", (context) => {
   const directory = mkdtempSync(join(tmpdir(), "film-box-ownership-"));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
   process.env.SQLITE_PATH = join(directory, "movies.db");
@@ -115,12 +115,21 @@ test("ownership filters use the whole collection and exclude ambiguous matches",
     { ...film, id: 3, imdbId: "tt0084787", format: "bluray" },
     { ...film, id: 4, imdbId: "tt0905372", year: "2011", format: "dvd" },
     { ...film, id: 5, year: null, format: "dvd" },
+    { ...film, id: 6, title: "Brazil", normalizedTitle: "brazil", year: null, format: "dvd" },
+    { ...film, id: 7, title: "Brazil", normalizedTitle: "brazil", year: null, format: "dvd" },
+    { ...film, id: 8, title: "Sabrina", normalizedTitle: "sabrina", imdbId: "tt0047437", year: "1954", format: "dvd" },
+    { ...film, id: 9, title: "Sabrina", normalizedTitle: "sabrina", imdbId: "tt0114319", year: "1995", format: "dvd" },
   ]).run();
   const ids = (options) => listMovies(options).map((copy) => copy.id);
-  assert.deepEqual(ids({ ownership: "same-format" }), [1, 2]);
+  assert.deepEqual(ids({ ownership: "same-format" }), [6, 7, 1, 2, 4, 5]);
+  assert.deepEqual(ids({ ownership: "same-format", format: "dvd", query: "Brazil" }), [6, 7]);
+  assert.deepEqual(ids({ ownership: "same-format", format: "bluray" }), []);
+  const titleOnly = listMovies({ ownership: "same-format", query: "Brazil" })[0];
+  assert.equal(titleOnly.ownership.confirmed.dvd, 1);
+  assert.equal(titleOnly.ownership.possible.dvd, 1);
   assert.deepEqual(ids({ ownership: "multiple-formats", format: "dvd", query: "Thing" }), [1, 2]);
   assert.deepEqual(ids({ ownership: "multiple-formats", format: "bluray" }), [3]);
-  const dvd = listMovies({ ownership: "same-format" })[0];
+  const dvd = listMovies({ ownership: "same-format", query: "Thing" })[0];
   assert.deepEqual(dvd.ownership.confirmed, { dvd: 2, bluray: 1, vhs: 0, unknown: 0 });
   assert.equal(dvd.ownership.possible.dvd, 1);
 });

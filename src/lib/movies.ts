@@ -263,8 +263,10 @@ export function listMovies(options: ListMoviesOptions = {}): LibraryMovie[] {
     ...row,
     ownership: getOwnership(row, row.id),
   })).filter(({ format, ownership }) => {
-    const { confirmed } = ownership;
-    if (options.ownership === "same-format") return confirmed[format] > 1;
+    const { confirmed, possible } = ownership;
+    if (options.ownership === "same-format") {
+      return confirmed[format] > 1 || possible[format] > 0;
+    }
     if (options.ownership === "multiple-formats") {
       return [confirmed.dvd, confirmed.bluray, confirmed.vhs].filter(Boolean).length > 1;
     }

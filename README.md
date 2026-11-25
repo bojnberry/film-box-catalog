@@ -76,7 +76,7 @@ Do nothing extra. Expect more cleanup on the confirm screen.
 ## Data
 
 Movies are stored in SQLite (`data/movies.db` by default). That folder is gitignored. Each entry represents a physical copy. Same-format additions and moves can
-be confirmed from the ownership warning. Ownership filters use confirmed
-matches, and count known formats for multiple-format ownership. A possible
-title-only match is flagged separately. See [AGENTS.md](AGENTS.md) for the
+be confirmed from the ownership warning. The same-format filter includes
+possible matches and shows their counts separately. The multiple-format
+filter counts confirmed matches in known formats. See [AGENTS.md](AGENTS.md) for the
 WAL-safe backup and restore procedure and isolated development setup.
