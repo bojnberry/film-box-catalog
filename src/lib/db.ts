@@ -41,24 +41,8 @@ function migrate(sqlite: InstanceType<typeof Database>) {
 
   if (!names.has("format")) {
     sqlite.exec(`
-      ALTER TABLE movies RENAME TO movies_legacy;
-      CREATE TABLE movies (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        title TEXT NOT NULL,
-        normalized_title TEXT NOT NULL,
-        format TEXT NOT NULL DEFAULT 'unknown'
-          CHECK (format IN ('dvd', 'bluray', 'vhs', 'unknown')),
-        source TEXT NOT NULL CHECK (source IN ('scan', 'manual')),
-        watched INTEGER NOT NULL DEFAULT 0,
-        watched_at INTEGER,
-        imdb_id TEXT,
-        year TEXT,
-        created_at INTEGER NOT NULL
-      );
-      INSERT INTO movies (id, title, normalized_title, format, source, created_at)
-      SELECT id, title, normalized_title, 'unknown', source, created_at
-      FROM movies_legacy;
-      DROP TABLE movies_legacy;
+      ALTER TABLE movies ADD COLUMN format TEXT NOT NULL DEFAULT 'unknown'
+        CHECK (format IN ('dvd', 'bluray', 'vhs', 'unknown'));
     `);
   }
 
@@ -98,31 +82,38 @@ function migrate(sqlite: InstanceType<typeof Database>) {
       PRIMARY KEY (movie_id, tag_id)
     );
 
-    DROP INDEX IF EXISTS movies_title_idx;
+    DROP INDEX IF EXISTS movies_title_format_uidx;
     CREATE INDEX IF NOT EXISTS movies_title_idx ON movies (title);
-    CREATE UNIQUE INDEX IF NOT EXISTS movies_title_format_uidx
+    CREATE INDEX IF NOT EXISTS movies_title_format_idx
       ON movies (normalized_title, format);
   `);
 }
 
 const globalForDb = globalThis as unknown as {
-  __movieBoxDb?: ReturnType<typeof drizzle>;
-  __movieBoxSqlite?: InstanceType<typeof Database>;
+  __movieBoxDatabase?: {
+    path: string;
+    sqlite: InstanceType<typeof Database>;
+    db: ReturnType<typeof drizzle<typeof schema>>;
+  };
 };
 
 export function getDb() {
-  if (!globalForDb.__movieBoxDb || !globalForDb.__movieBoxSqlite) {
-    const dbPath = resolveDbPath();
-    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-    const sqlite = new Database(dbPath);
+  const dbPath = resolveDbPath();
+  const cached = globalForDb.__movieBoxDatabase;
+  if (cached?.path === dbPath) return cached.db;
+
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const sqlite = new Database(dbPath);
+  try {
     sqlite.pragma("journal_mode = WAL");
     sqlite.pragma("foreign_keys = ON");
-    migrate(sqlite);
-    globalForDb.__movieBoxSqlite = sqlite;
-    globalForDb.__movieBoxDb = drizzle(sqlite, { schema });
-  } else {
-    // Re-apply idempotent migrations after hot reload / schema updates
-    migrate(globalForDb.__movieBoxSqlite);
+    sqlite.transaction(() => migrate(sqlite)).immediate();
+    const db = drizzle(sqlite, { schema });
+    cached?.sqlite.close();
+    globalForDb.__movieBoxDatabase = { path: dbPath, sqlite, db };
+    return db;
+  } catch (error) {
+    sqlite.close();
+    throw error;
   }
-  return globalForDb.__movieBoxDb;
 }

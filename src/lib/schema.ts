@@ -1,4 +1,5 @@
 import {
+  index,
   integer,
   primaryKey,
   sqliteTable,
@@ -27,7 +28,7 @@ export const movies = sqliteTable(
       .$defaultFn(() => new Date()),
   },
   (table) => [
-    uniqueIndex("movies_title_format_uidx").on(
+    index("movies_title_format_idx").on(
       table.normalizedTitle,
       table.format,
     ),

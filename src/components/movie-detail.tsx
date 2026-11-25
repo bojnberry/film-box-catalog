@@ -6,6 +6,7 @@ import { ArrowLeft, ExternalLink, Loader2, Trash2 } from "lucide-react";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { confirmedRequest } from "@/lib/confirmed-request";
 import { FORMAT_LABELS, type MediaFormat } from "@/lib/format";
 
 type MovieDetail = {
@@ -75,13 +76,10 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/movies/${movieId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = (await res.json()) as { movie?: MovieDetail; error?: string };
-      if (!res.ok) throw new Error(data.error || "Could not save.");
+      const data = await confirmedRequest<{ movie: MovieDetail }>(
+        `/api/movies/${movieId}`, "PATCH", body,
+      );
+      if (!data) return;
       if (data.movie) {
         setMovie(data.movie);
         setWatchedDate(toDateInputValue(data.movie.watchedAt));

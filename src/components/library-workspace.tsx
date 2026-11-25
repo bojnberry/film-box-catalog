@@ -6,6 +6,7 @@ import { Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { confirmedRequest } from "@/lib/confirmed-request";
 import { FORMAT_LABELS, type MediaFormat } from "@/lib/format";
 
 type Movie = {
@@ -96,22 +97,15 @@ export function LibraryWorkspace() {
     if (!title) return;
     setError(null);
     try {
-      const res = await fetch("/api/movies", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const data = await confirmedRequest<{ insertedCount: number }>(
+        "/api/movies", "POST", {
           movies: [{ title, format: manualFormat }],
           source: "manual",
-        }),
-      });
-      const data = (await res.json()) as {
-        insertedCount?: number;
-        skippedCount?: number;
-        error?: string;
-      };
-      if (!res.ok) throw new Error(data.error || "Could not add title.");
+        },
+      );
+      if (!data) return;
       if ((data.insertedCount ?? 0) === 0) {
-        setError("That title + format is already in your library.");
+        setError("Enter a valid movie title.");
       } else {
         setManualTitle("");
         await refreshMeta();
@@ -125,13 +119,10 @@ export function LibraryWorkspace() {
   async function patchMovie(id: number, body: Record<string, unknown>) {
     setError(null);
     try {
-      const res = await fetch(`/api/movies/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = (await res.json()) as { movie?: Movie; error?: string };
-      if (!res.ok) throw new Error(data.error || "Could not update.");
+      const data = await confirmedRequest<{ movie: Movie }>(
+        `/api/movies/${id}`, "PATCH", body,
+      );
+      if (!data) return;
       if (data.movie) {
         setMovies((prev) =>
           prev.map((m) => (m.id === id ? { ...m, ...data.movie! } : m)),

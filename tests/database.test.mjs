@@ -1,0 +1,102 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createJiti } from "jiti";
+import Database from "better-sqlite3";
+
+const jiti = createJiti(import.meta.url, { fsCache: false });
+
+test("initializes a fresh isolated collection", (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-test-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  process.env.SQLITE_PATH = join(directory, "movies.db");
+  const { listMovies } = jiti("../src/lib/movies.ts");
+  assert.deepEqual(listMovies(), []);
+});
+
+test("migrates the legacy index while preserving metadata and relationships", (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-legacy-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, "movies.db");
+  const legacy = new Database(path);
+  legacy.exec(`
+    PRAGMA journal_mode = WAL;
+    CREATE TABLE movies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, normalized_title TEXT NOT NULL,
+      format TEXT NOT NULL, source TEXT NOT NULL, watched INTEGER NOT NULL,
+      watched_at INTEGER, imdb_id TEXT, year TEXT, created_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX movies_title_format_uidx ON movies (normalized_title, format);
+    CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL, normalized_name TEXT NOT NULL UNIQUE);
+    CREATE TABLE movie_tags (
+      movie_id INTEGER REFERENCES movies(id) ON DELETE CASCADE,
+      tag_id INTEGER REFERENCES tags(id) ON DELETE CASCADE,
+      PRIMARY KEY (movie_id, tag_id)
+    );
+    INSERT INTO movies VALUES (41, 'Arrival', 'arrival', 'dvd', 'scan', 1, 5000, 'tt2543164', '2016', 4000);
+    INSERT INTO tags VALUES (2, 'Favorite', 'favorite');
+    INSERT INTO movie_tags VALUES (41, 2);
+  `);
+  process.env.SQLITE_PATH = path;
+  const { getMovie } = jiti("../src/lib/movies.ts");
+  const movie = getMovie(41);
+  assert.equal(movie.watched, true);
+  assert.equal(movie.watchedAt.getTime(), 5000);
+  assert.equal(movie.createdAt.getTime(), 4000);
+  assert.equal(movie.imdbId, "tt2543164");
+  assert.equal(movie.year, "2016");
+  assert.equal(movie.source, "scan");
+  assert.deepEqual(movie.tags, ["Favorite"]);
+  assert.deepEqual(legacy.pragma("foreign_key_check"), []);
+  assert.equal(legacy.pragma("index_list(movies)").find((index) => index.name === "movies_title_format_idx").unique, 0);
+  legacy.exec("INSERT INTO movies SELECT 42, title, normalized_title, format, source, watched, watched_at, imdb_id, year, created_at FROM movies WHERE id = 41");
+  legacy.close();
+  process.env.SQLITE_PATH = join(directory, "another.db");
+  assert.equal(getMovie(41), null);
+  process.env.SQLITE_PATH = path;
+  assert.deepEqual(getMovie(41), movie);
+  assert.equal(getMovie(42).title, "Arrival");
+});
+
+test("additional copies require confirmation, including within a scan", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-copies-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const previousKey = process.env.OMDB_API_KEY;
+  delete process.env.OMDB_API_KEY;
+  context.after(() => {
+    if (previousKey !== undefined) process.env.OMDB_API_KEY = previousKey;
+  });
+  process.env.SQLITE_PATH = join(directory, "movies.db");
+  const { addMovies, listMovies, patchMovie } = jiti("../src/lib/movies.ts");
+  const dvd = { title: "Arrival", format: "dvd" };
+  const batch = [dvd, dvd];
+  const scan = await addMovies(batch, "scan");
+  assert.equal(scan.confirmation.warnings[0].additionalCopies, 2);
+  assert.equal(listMovies().length, 0);
+  assert.equal((await addMovies(batch, "scan", scan.confirmation.token)).inserted.length, 2);
+
+  const prior = await addMovies([dvd], "manual");
+  assert.equal(prior.confirmation.warnings[0].possible.dvd, 2);
+  const bluray = await addMovies([{ ...dvd, format: "bluray" }], "manual");
+  const id = bluray.inserted[0].id;
+  const patch = patchMovie(id, { format: "dvd" });
+  assert.equal(listMovies().find((copy) => copy.id === id).format, "bluray");
+  assert.equal(patchMovie(id, { format: "dvd" }, patch.confirmation.token).movie.format, "dvd");
+  const stale = await addMovies([dvd], "manual", prior.confirmation.token);
+  assert.equal(stale.confirmation.warnings[0].possible.dvd, 3);
+  assert.equal(listMovies().length, 3);
+});
+
+test("matching distinguishes IMDb conflicts, different years, and uncertain titles", () => {
+  const { matchingFilm, createOwnershipLookup } = jiti("../src/lib/ownership.ts");
+  const base = { normalizedTitle: "the thing", imdbId: null, year: "1982" };
+  const first = { ...base, id: 1, title: "The Thing", imdbId: "tt0084787", format: "dvd" };
+  const other = { ...first, id: 2, imdbId: "tt9999999", format: "bluray" };
+  assert.equal(matchingFilm(first, other), "different");
+  assert.equal(matchingFilm(base, { ...base, year: "2011" }), "different");
+  assert.equal(matchingFilm(base, { ...base, year: null }), "possible");
+  assert.equal(matchingFilm(base, first), "confirmed");
+  assert.equal(createOwnershipLookup([first, other])(base).possible.dvd, 1);
+});

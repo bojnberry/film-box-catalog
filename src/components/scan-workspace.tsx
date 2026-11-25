@@ -5,6 +5,7 @@ import { Film, Loader2, Trash2, Upload } from "lucide-react";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { confirmedRequest } from "@/lib/confirmed-request";
 import type { MediaFormat } from "@/lib/format";
 import type { ScannedTitle } from "@/lib/scan-types";
 
@@ -108,29 +109,17 @@ export function ScanWorkspace() {
     setState("saving");
 
     try {
-      const res = await fetch("/api/movies", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ movies: cleaned, source: "scan" }),
-      });
-      const data = (await res.json()) as {
-        insertedCount?: number;
-        skippedCount?: number;
-        error?: string;
-      };
-
-      if (!res.ok) {
-        throw new Error(data.error || "Save failed.");
+      const data = await confirmedRequest<{ insertedCount: number; skippedCount: number }>(
+        "/api/movies", "POST", { movies: cleaned, source: "scan" },
+      );
+      if (!data) {
+        setState("review");
+        return;
       }
-
-      const inserted = data.insertedCount ?? 0;
-      const skipped = data.skippedCount ?? 0;
+      const { insertedCount, skippedCount } = data;
       setSaveMessage(
-        inserted === 0
-          ? `No new titles added${skipped ? ` (${skipped} already in library)` : ""}.`
-          : `Added ${inserted} title${inserted === 1 ? "" : "s"}${
-              skipped ? `, skipped ${skipped} duplicate${skipped === 1 ? "" : "s"}` : ""
-            }.`,
+        `Added ${insertedCount} ${insertedCount === 1 ? "copy" : "copies"}` +
+        (skippedCount ? `, skipped ${skippedCount} invalid entries.` : "."),
       );
       setState("saved");
       startTransition(() => undefined);
