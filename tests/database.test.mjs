@@ -100,3 +100,59 @@ test("matching distinguishes IMDb conflicts, different years, and uncertain titl
   assert.equal(matchingFilm(base, first), "confirmed");
   assert.equal(createOwnershipLookup([first, other])(base).possible.dvd, 1);
 });
+
+test("ownership filters use the whole collection and exclude ambiguous matches", (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-ownership-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  process.env.SQLITE_PATH = join(directory, "movies.db");
+  const { getDb } = jiti("../src/lib/db.ts");
+  const { movies } = jiti("../src/lib/schema.ts");
+  const { listMovies } = jiti("../src/lib/movies.ts");
+  const film = { title: "The Thing", normalizedTitle: "the thing", source: "manual", year: "1982" };
+  getDb().insert(movies).values([
+    { ...film, id: 1, imdbId: "tt0084787", format: "dvd" },
+    { ...film, id: 2, imdbId: "tt0084787", format: "dvd" },
+    { ...film, id: 3, imdbId: "tt0084787", format: "bluray" },
+    { ...film, id: 4, imdbId: "tt0905372", year: "2011", format: "dvd" },
+    { ...film, id: 5, year: null, format: "dvd" },
+  ]).run();
+  const ids = (options) => listMovies(options).map((copy) => copy.id);
+  assert.deepEqual(ids({ ownership: "same-format" }), [1, 2]);
+  assert.deepEqual(ids({ ownership: "multiple-formats", format: "dvd", query: "Thing" }), [1, 2]);
+  assert.deepEqual(ids({ ownership: "multiple-formats", format: "bluray" }), [3]);
+  const dvd = listMovies({ ownership: "same-format" })[0];
+  assert.deepEqual(dvd.ownership.confirmed, { dvd: 2, bluray: 1, vhs: 0, unknown: 0 });
+  assert.equal(dvd.ownership.possible.dvd, 1);
+});
+
+test("sorts in both directions with stable ties and missing values last", (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-sort-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  process.env.SQLITE_PATH = join(directory, "movies.db");
+  const { getDb } = jiti("../src/lib/db.ts");
+  const { movies } = jiti("../src/lib/schema.ts");
+  const { listMovies, setMovieGenres } = jiti("../src/lib/movies.ts");
+  const copy = { title: "Arrival", normalizedTitle: "arrival", format: "dvd", source: "manual" };
+  getDb().insert(movies).values([
+    { ...copy, id: 1, year: "2016", createdAt: new Date(1000) },
+    { ...copy, id: 2, year: "2016", createdAt: new Date(2000), watched: true },
+    { ...copy, id: 3, title: "Brazil", year: "1985", format: "bluray", createdAt: new Date(3000) },
+    { ...copy, id: 4, title: "Contact", createdAt: new Date(4000) },
+  ]).run();
+  setMovieGenres(1, ["Drama", "Action"]);
+  setMovieGenres(2, ["Comedy"]);
+  setMovieGenres(3, ["Drama"]);
+  const ids = (sort, direction) => listMovies({ sort, direction }).map((movie) => movie.id);
+  assert.deepEqual(ids(), [1, 2, 3, 4]);
+  assert.deepEqual(ids("title", "desc"), [4, 3, 1, 2]);
+  assert.deepEqual(ids("year", "asc"), [3, 1, 2, 4]);
+  assert.deepEqual(ids("year", "desc"), [1, 2, 3, 4]);
+  assert.deepEqual(ids("genre", "asc"), [1, 2, 3, 4]);
+  assert.deepEqual(ids("genre", "desc"), [3, 2, 1, 4]);
+  assert.deepEqual(ids("format", "asc"), [3, 1, 2, 4]);
+  assert.deepEqual(ids("format", "desc"), [1, 2, 4, 3]);
+  assert.deepEqual(ids("watched", "asc"), [1, 3, 4, 2]);
+  assert.deepEqual(ids("watched", "desc"), [2, 1, 3, 4]);
+  assert.deepEqual(ids("added", "asc"), [1, 2, 3, 4]);
+  assert.deepEqual(ids("added", "desc"), [4, 3, 2, 1]);
+});

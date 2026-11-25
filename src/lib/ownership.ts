@@ -43,7 +43,7 @@ export function createOwnershipLookup(copies: Copy[]) {
     if (copy.imdbId) add(byImdb, copy.imdbId, copy);
   }
 
-  return (film: FilmIdentity) => {
+  return (film: FilmIdentity, ownId?: number) => {
     const candidates = new Set([
       ...(byTitle.get(film.normalizedTitle) ?? []),
       ...(film.imdbId ? byImdb.get(film.imdbId) ?? [] : []),
@@ -64,6 +64,10 @@ export function createOwnershipLookup(copies: Copy[]) {
     const confirmed: FormatCounts = { dvd: 0, bluray: 0, vhs: 0, unknown: 0 };
     const possible = { ...confirmed };
     for (const copy of candidates) {
+      if (copy.id === ownId) {
+        confirmed[copy.format]++;
+        continue;
+      }
       const match = matchingFilm(film, copy);
       if (match === "different") continue;
       if (match === "possible" || ambiguous || hasConflictingIds(copy)) {

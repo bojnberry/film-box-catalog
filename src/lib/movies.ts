@@ -1,9 +1,10 @@
 import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
 import { getDb } from "./db";
-import { isMediaFormat, type MediaFormat } from "./format";
+import { FORMAT_LABELS, isMediaFormat, type MediaFormat } from "./format";
 import { imdbUrlFor, lookupImdbByTitle, type ImdbLookup } from "./imdb";
 import { requireConfirmation } from "./confirmation";
-import { findDuplicateWarnings } from "./ownership";
+import { createOwnershipLookup, findDuplicateWarnings, type FormatCounts } from "./ownership";
+import type { OwnershipFilter, SortDirection, SortField } from "./library-options";
 import { normalizeTitle } from "./normalize";
 import {
   genres,
@@ -29,12 +30,19 @@ export type MovieListItem = Movie & {
 
 export type MovieDetail = MovieListItem;
 
+export type LibraryMovie = MovieListItem & {
+  ownership: { confirmed: FormatCounts; possible: FormatCounts };
+};
+
 export type ListMoviesOptions = {
   query?: string;
   format?: MediaFormat;
   genre?: string;
   tag?: string;
   watched?: boolean;
+  sort?: SortField;
+  direction?: SortDirection;
+  ownership?: OwnershipFilter;
 };
 
 function normalizeLabel(name: string): string {
@@ -170,7 +178,41 @@ function attachMeta(rows: Movie[]): MovieListItem[] {
   }));
 }
 
-export function listMovies(options: ListMoviesOptions = {}): MovieListItem[] {
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function compareMovies(a: MovieListItem, b: MovieListItem, options: ListMoviesOptions) {
+  const direction = options.direction === "desc" ? -1 : 1;
+  let order = 0;
+  switch (options.sort ?? "title") {
+    case "title":
+      order = compareText(a.title, b.title);
+      break;
+    case "format":
+      order = compareText(FORMAT_LABELS[a.format], FORMAT_LABELS[b.format]);
+      break;
+    case "watched":
+      order = Number(a.watched) - Number(b.watched);
+      break;
+    case "added":
+      order = a.createdAt.getTime() - b.createdAt.getTime();
+      break;
+    case "year":
+    case "genre": {
+      const byYear = options.sort === "year";
+      const left = byYear ? a.year?.match(/^\d{4}/)?.[0] : a.genres[0];
+      const right = byYear ? b.year?.match(/^\d{4}/)?.[0] : b.genres[0];
+      if (Boolean(left) !== Boolean(right)) return left ? -1 : 1;
+      order = compareText(left ?? "", right ?? "");
+      break;
+    }
+  }
+  return direction * order || compareText(a.title, b.title) ||
+    compareText(a.format, b.format) || a.id - b.id;
+}
+
+export function listMovies(options: ListMoviesOptions = {}): LibraryMovie[] {
   const db = getDb();
   const q = options.query?.trim();
   const filters = [];
@@ -214,7 +256,18 @@ export function listMovies(options: ListMoviesOptions = {}): MovieListItem[] {
     .orderBy(asc(movies.title), asc(movies.format))
     .all();
 
-  return attachMeta(rows);
+  const getOwnership = createOwnershipLookup(where ? db.select().from(movies).all() : rows);
+  return attachMeta(rows).map((row) => ({
+    ...row,
+    ownership: getOwnership(row, row.id),
+  })).filter(({ format, ownership }) => {
+    const { confirmed } = ownership;
+    if (options.ownership === "same-format") return confirmed[format] > 1;
+    if (options.ownership === "multiple-formats") {
+      return [confirmed.dvd, confirmed.bluray, confirmed.vhs].filter(Boolean).length > 1;
+    }
+    return true;
+  }).sort((a, b) => compareMovies(a, b, options));
 }
 
 export function getMovie(id: number): MovieDetail | null {
