@@ -1,4 +1,6 @@
 import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
+import type { BulkAction } from "./bulk-actions";
+
 import { getDb } from "./db";
 import { FORMAT_LABELS, isMediaFormat, type MediaFormat } from "./format";
 import { imdbUrlFor, lookupImdbByTitle, type ImdbLookup } from "./imdb";
@@ -445,4 +447,91 @@ export function deleteMovie(id: number): boolean {
   const db = getDb();
   const result = db.delete(movies).where(eq(movies.id, id)).run();
   return result.changes > 0;
+}
+
+export function modifyMovies(ids: number[], action: BulkAction, token?: unknown) {
+  const db = getDb();
+  return db.transaction(() => {
+    const orderedIds = [...ids].sort((a, b) => a - b);
+    const selected = orderedIds.map((id) => db.select().from(movies).where(eq(movies.id, id)).get());
+    if (selected.some((movie) => !movie)) return { missing: true };
+    const copies = selected.filter((movie): movie is Movie => Boolean(movie));
+
+    if (action.type === "change-format" || action.type === "delete") {
+      const changes = action.type === "change-format"
+        ? copies.filter((copy) => copy.format !== action.format)
+          .map((copy) => ({ ...copy, format: action.format }))
+        : [];
+      const warnings = changes.length
+        ? findDuplicateWarnings(db.select().from(movies).all(), changes)
+        : [];
+      const confirmation = requireConfirmation(
+        ["bulk", orderedIds, action, copies.map((movie) => movie.format)],
+        token,
+        warnings,
+        action.type === "delete" ? copies.length : undefined,
+      );
+      if (confirmation) return { confirmation };
+    }
+
+    switch (action.type) {
+      case "mark-watched":
+      case "mark-unwatched": {
+        const watched = action.type === "mark-watched";
+        const today = new Date(new Date().toISOString().slice(0, 10));
+        for (const movie of copies) {
+          db.update(movies).set({
+            watched,
+            watchedAt: watched ? movie.watchedAt ?? today : null,
+          }).where(eq(movies.id, movie.id)).run();
+        }
+        break;
+      }
+      case "change-format":
+        for (const movie of copies) {
+          if (movie.format !== action.format) {
+            db.update(movies).set({ format: action.format })
+              .where(eq(movies.id, movie.id)).run();
+          }
+        }
+        break;
+      case "delete":
+        for (const id of orderedIds) deleteMovie(id);
+        break;
+      case "add-tags":
+        for (const tagId of new Set(ensureTagIds(action.names))) {
+          for (const movieId of orderedIds) {
+            db.insert(movieTags).values({ movieId, tagId }).onConflictDoNothing().run();
+          }
+        }
+        break;
+      case "add-genres":
+        for (const genreId of new Set(ensureGenreIds(action.names))) {
+          for (const movieId of orderedIds) {
+            db.insert(movieGenres).values({ movieId, genreId }).onConflictDoNothing().run();
+          }
+        }
+        break;
+      case "remove-tags":
+        for (const name of new Set(action.names.map(normalizeLabel))) {
+          const tag = db.select().from(tags).where(eq(tags.normalizedName, name)).get();
+          if (!tag) continue;
+          for (const movieId of orderedIds) {
+            db.delete(movieTags).where(and(eq(movieTags.movieId, movieId), eq(movieTags.tagId, tag.id))).run();
+          }
+        }
+        break;
+      case "remove-genres":
+        for (const name of new Set(action.names.map(normalizeLabel))) {
+          const genre = db.select().from(genres).where(eq(genres.normalizedName, name)).get();
+          if (!genre) continue;
+          for (const movieId of orderedIds) {
+            db.delete(movieGenres).where(and(eq(movieGenres.movieId, movieId), eq(movieGenres.genreId, genre.id))).run();
+          }
+        }
+        break;
+    }
+
+    return { affectedCount: copies.length };
+  }, { behavior: "immediate" });
 }

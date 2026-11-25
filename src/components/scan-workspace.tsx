@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { Film, Loader2, Trash2, Upload } from "lucide-react";
+import { useOperationConfirmation } from "@/components/operation-confirmation";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +13,7 @@ import type { ScannedTitle } from "@/lib/scan-types";
 type ScanState = "idle" | "scanning" | "review" | "saving" | "saved";
 
 export function ScanWorkspace() {
+  const { confirm, dialog } = useOperationConfirmation();
   const inputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [entries, setEntries] = useState<ScannedTitle[]>([]);
@@ -110,7 +112,7 @@ export function ScanWorkspace() {
 
     try {
       const data = await confirmedRequest<{ insertedCount: number; skippedCount: number }>(
-        "/api/movies", "POST", { movies: cleaned, source: "scan" },
+        "/api/movies", "POST", { movies: cleaned, source: "scan" }, confirm,
       );
       if (!data) {
         setState("review");
@@ -131,6 +133,7 @@ export function ScanWorkspace() {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-5 pb-16 sm:px-8">
+      {dialog}
       <section className="animate-fade-up">
         <h1 className="font-[family-name:var(--font-display)] text-4xl tracking-[0.06em] text-[var(--film-cream)] sm:text-5xl">
           Scan a shelf

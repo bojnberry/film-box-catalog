@@ -15,7 +15,8 @@ Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles, confirm them
 - Upload a shelf photo (JPEG, PNG, WebP, GIF)
 - Grok, Ollama, or Tesseract extracts candidate titles + media format
 - Review, edit, or remove reads before saving
-- Searchable SQLite library with format / genre / tag filters
+- Searchable SQLite library with format, genre, tag, and ownership filters
+- Persistent sorting, independent row selection, and bulk edits
 - Per-movie page: IMDb link, genres, watched + date, tags
 - Optional OMDb enrichment for IMDb links and genres
 
@@ -69,7 +70,13 @@ Do nothing extra. Expect more cleanup on the confirm screen.
 - `npm run dev` — development server on port **3456**
 - `npm run build` — production build
 - `npm start` — production server on port **3456**
+- `npm test` — Node tests using isolated SQLite databases
+- `npm run lint` — ESLint
 
 ## Data
 
-Movies are stored in SQLite (`data/movies.db` by default). That folder is gitignored. Duplicate titles are skipped using a normalized title key.
+Movies are stored in SQLite (`data/movies.db` by default). That folder is gitignored. Each entry represents a physical copy. Same-format additions and moves can
+be confirmed from the ownership warning. Ownership filters use confirmed
+matches, and count known formats for multiple-format ownership. A possible
+title-only match is flagged separately. See [AGENTS.md](AGENTS.md) for the
+WAL-safe backup and restore procedure and isolated development setup.

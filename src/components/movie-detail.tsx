@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, Loader2, Trash2 } from "lucide-react";
+import { useOperationConfirmation } from "@/components/operation-confirmation";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,6 +44,7 @@ function formatDisplayDate(value: string | number | Date | null | undefined) {
 }
 
 export function MovieDetailView({ movieId }: { movieId: number }) {
+  const { confirm, dialog } = useOperationConfirmation();
   const [movie, setMovie] = useState<MovieDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -77,7 +79,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
     setError(null);
     try {
       const data = await confirmedRequest<{ movie: MovieDetail }>(
-        `/api/movies/${movieId}`, "PATCH", body,
+        `/api/movies/${movieId}`, "PATCH", body, confirm,
       );
       if (!data) return;
       if (data.movie) {
@@ -142,6 +144,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-5 pb-16 sm:px-8">
+      {dialog}
       <div className="animate-fade-up">
         <Link
           href="/library"

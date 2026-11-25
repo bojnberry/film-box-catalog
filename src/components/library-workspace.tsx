@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { BulkToolbar } from "@/components/bulk-toolbar";
+import type { BulkAction } from "@/lib/bulk-actions";
+import { useOperationConfirmation } from "@/components/operation-confirmation";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +21,7 @@ const filterSelectClass =
   "h-11 rounded-lg border border-[var(--film-line)] bg-[var(--film-panel)] px-3 text-sm text-[var(--film-cream)] outline-none focus-visible:border-[var(--film-amber)]";
 
 export function LibraryWorkspace() {
+  const { confirm, dialog } = useOperationConfirmation();
   const [query, setQuery] = useState("");
   const [formatFilter, setFormatFilter] = useState<MediaFormat | "all">("all");
   const [genreFilter, setGenreFilter] = useState("all");
@@ -145,7 +149,7 @@ export function LibraryWorkspace() {
         "/api/movies", "POST", {
           movies: [{ title, format: manualFormat }],
           source: "manual",
-        },
+        }, confirm,
       );
       if (!data) return false;
       if (data.insertedCount === 0) throw new Error("Enter a valid movie title.");
@@ -156,7 +160,7 @@ export function LibraryWorkspace() {
 
   function patchMovie(id: number, body: Record<string, unknown>) {
     return mutate(async () => Boolean(await confirmedRequest(
-      `/api/movies/${id}`, "PATCH", body,
+      `/api/movies/${id}`, "PATCH", body, confirm,
     )));
   }
 
@@ -169,8 +173,21 @@ export function LibraryWorkspace() {
     });
   }
 
+  function applyBulk(action: BulkAction) {
+    if (loading || !selectedIds.length) return;
+    return mutate(async () => {
+      const data = await confirmedRequest<{ affectedCount: number }>(
+        "/api/movies/bulk", "POST", { ids: selectedIds, action }, confirm,
+      );
+      if (!data) return false;
+      setSelected(new Set());
+      return true;
+    });
+  }
+
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-5 pb-16 sm:px-8">
+      {dialog}
       <section className="animate-fade-up">
         <h1 className="font-[family-name:var(--font-display)] text-4xl tracking-[0.06em] text-[var(--film-cream)] sm:text-5xl">
           Library
@@ -337,6 +354,10 @@ export function LibraryWorkspace() {
             Deselect all
           </Button>
         </div>
+
+        {selected.size > 0 && (
+          <BulkToolbar disabled={saving || loading || !selectedIds.length} onApply={(action) => void applyBulk(action)} />
+        )}
 
         {loading ? (
           <div className="flex items-center gap-2 py-10 text-sm text-[var(--film-muted)]">

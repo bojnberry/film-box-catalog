@@ -156,3 +156,134 @@ test("sorts in both directions with stable ties and missing values last", (conte
   assert.deepEqual(ids("added", "asc"), [1, 2, 3, 4]);
   assert.deepEqual(ids("added", "desc"), [4, 3, 2, 1]);
 });
+
+test("bulk label changes preserve unrelated assignments and watched dates", (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-bulk-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  process.env.SQLITE_PATH = join(directory, "movies.db");
+  const { getDb } = jiti("../src/lib/db.ts");
+  const { movies } = jiti("../src/lib/schema.ts");
+  const { getMovie, modifyMovies, setMovieGenres, setMovieTags } = jiti("../src/lib/movies.ts");
+  const copy = { title: "Arrival", normalizedTitle: "arrival", format: "dvd", source: "manual" };
+  const watchedAt = new Date("2020-01-02");
+  getDb().insert(movies).values([
+    { ...copy, id: 1, watched: true, watchedAt },
+    { ...copy, id: 2 },
+  ]).run();
+  setMovieTags(1, ["Keep", "Archive"]);
+  setMovieGenres(2, ["Drama", "Comedy"]);
+
+  const apply = (action) => assert.equal(modifyMovies([1, 2], action).affectedCount, 2);
+  apply({ type: "add-tags", names: ["Weeknight", "weeknight"] });
+  apply({ type: "remove-tags", names: ["KEEP"] });
+  apply({ type: "add-genres", names: ["Horror"] });
+  apply({ type: "remove-genres", names: ["Drama"] });
+  assert.deepEqual(getMovie(1).tags, ["Archive", "Weeknight"]);
+  assert.deepEqual(getMovie(2).tags, ["Weeknight"]);
+  assert.deepEqual(getMovie(1).genres, ["Horror"]);
+  assert.deepEqual(getMovie(2).genres, ["Comedy", "Horror"]);
+  apply({ type: "mark-watched" });
+  assert.deepEqual(getMovie(1).watchedAt, watchedAt);
+  assert.equal(getMovie(2).watched, true);
+  assert.equal(getMovie(2).watchedAt.toISOString().slice(11), "00:00:00.000Z");
+  apply({ type: "mark-unwatched" });
+  assert.equal(getMovie(1).watched, false);
+  assert.equal(getMovie(2).watchedAt, null);
+});
+
+test("bulk updates validate missing IDs and roll back a late write failure", (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-rollback-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  process.env.SQLITE_PATH = join(directory, "movies.db");
+  const { getDb } = jiti("../src/lib/db.ts");
+  const { movies } = jiti("../src/lib/schema.ts");
+  const { getMovie, listTags, modifyMovies } = jiti("../src/lib/movies.ts");
+  const copy = { title: "Arrival", normalizedTitle: "arrival", format: "dvd", source: "manual" };
+  const db = getDb();
+  db.insert(movies).values([{ ...copy, id: 1 }, { ...copy, id: 2 }]).run();
+  db.$client.exec(`
+    CREATE TRIGGER fail_second_tag BEFORE INSERT ON movie_tags
+    WHEN NEW.movie_id = 2 BEGIN SELECT raise(ABORT, 'fixture failure'); END;
+  `);
+  assert.deepEqual(modifyMovies([1, 404], { type: "mark-watched" }), { missing: true });
+  assert.equal(getMovie(1).watched, false);
+  assert.throws(() => modifyMovies([1, 2], { type: "add-tags", names: ["Weeknight"] }), /fixture failure/);
+  assert.deepEqual(getMovie(1).tags, []);
+  assert.deepEqual(getMovie(2).tags, []);
+  assert.deepEqual(listTags(), []);
+});
+
+test("bulk format and delete confirm the full selection before committing", (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-bulk-format-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  process.env.SQLITE_PATH = join(directory, "movies.db");
+  const { getDb } = jiti("../src/lib/db.ts");
+  const { movies } = jiti("../src/lib/schema.ts");
+  const { getMovie, modifyMovies } = jiti("../src/lib/movies.ts");
+  const film = { title: "Arrival", normalizedTitle: "arrival", source: "manual", imdbId: "tt2543164" };
+  getDb().insert(movies).values([
+    { ...film, id: 1, format: "dvd" },
+    { ...film, id: 2, format: "bluray" },
+    { ...film, id: 3, format: "vhs" },
+  ]).run();
+  const action = { type: "change-format", format: "dvd" };
+  const preview = modifyMovies([2, 3], action);
+  assert.equal(preview.confirmation.warnings.length, 1);
+  assert.equal(preview.confirmation.warnings[0].confirmed.dvd, 1);
+  assert.equal(preview.confirmation.warnings[0].additionalCopies, 2);
+  assert.equal(getMovie(2).format, "bluray");
+  assert.ok(modifyMovies([2], action, preview.confirmation.token).confirmation);
+  assert.equal(modifyMovies([3, 2], action, preview.confirmation.token).affectedCount, 2);
+  assert.equal(getMovie(3).format, "dvd");
+  const deletion = modifyMovies([2, 3], { type: "delete" });
+  assert.equal(deletion.confirmation.deleteCount, 2);
+  assert.ok(getMovie(2));
+  assert.equal(modifyMovies([2, 3], { type: "delete" }, deletion.confirmation.token).affectedCount, 2);
+  assert.equal(getMovie(2), null);
+  assert.ok(getMovie(1));
+});
+
+test("the online backup includes uncheckpointed WAL commits", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-backup-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const original = new Database(join(directory, "source.db"));
+  context.after(() => original.close());
+  original.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE movies (title TEXT)");
+  original.prepare("INSERT INTO movies VALUES (?)").run("Arrival");
+  const backup = join(directory, "backup.db");
+  await original.backup(backup);
+
+  const restored = new Database(backup, { readonly: true, fileMustExist: true });
+  try {
+    assert.equal(restored.pragma("integrity_check", { simple: true }), "ok");
+    assert.deepEqual(restored.prepare("SELECT title FROM movies").all(), [{ title: "Arrival" }]);
+  } finally {
+    restored.close();
+  }
+});
+
+test("the client confirmation flow sends no write retry when cancelled", async (context) => {
+  const { confirmedRequest } = jiti("../src/lib/confirmed-request.ts");
+  const confirmation = { token: "fixture", warnings: [], deleteCount: 2 };
+  const requests = [];
+  context.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "/api/movies/bulk");
+    assert.equal(options.method, "POST");
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    return body.confirmationToken === "fixture"
+      ? Response.json({ affectedCount: 2 })
+      : Response.json({ confirmation }, { status: 409 });
+  });
+  const operation = { ids: [1, 2], action: { type: "delete" } };
+  assert.equal(await confirmedRequest("/api/movies/bulk", "POST", operation, async () => false), null);
+  assert.deepEqual(requests, [operation]);
+  assert.deepEqual(
+    await confirmedRequest("/api/movies/bulk", "POST", operation, async (preview) => {
+      assert.deepEqual(preview, confirmation);
+      return true;
+    }),
+    { affectedCount: 2 },
+  );
+  assert.deepEqual(requests, [operation, operation, { ...operation, confirmationToken: "fixture" }]);
+});
