@@ -64,7 +64,7 @@ function ConfirmationDialog({ confirmation, onFinish }: {
         event.preventDefault();
         onFinish(false);
       }}
-      className="m-auto max-h-[85vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl border border-[var(--film-line)] bg-[var(--film-panel)] p-5 text-[var(--film-cream)] shadow-xl backdrop:bg-black/70"
+      className="m-auto max-h-[85vh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-xl border border-border bg-card p-5 text-foreground shadow-xl backdrop:bg-scrim/70"
     >
       <h2 id="operation-confirmation-title" className="text-lg font-semibold">
         {deleting ? "Confirm deletion" : "Confirm ownership change"}
@@ -76,13 +76,13 @@ function ConfirmationDialog({ confirmation, onFinish }: {
           <p className="mt-2">
             These changes will add confirmed or possible copies in the same format.
           </p>
-          <ul className="mt-3 divide-y divide-[var(--film-line)]">
+          <ul className="mt-3 divide-y divide-border">
             {confirmation.warnings.map((warning, index) => (
               <li key={index} className="space-y-1 py-2 break-words">
                 <p>{warning.title} · {warning.additionalCopies} additional {FORMAT_LABELS[warning.format]}</p>
-                <p className="text-sm text-[var(--film-muted)]">Owned · {counts(warning.confirmed)}</p>
+                <p className="text-sm text-muted-foreground">Owned · {counts(warning.confirmed)}</p>
                 {Object.values(warning.possible).some(Boolean) && (
-                  <p className="text-sm text-[var(--film-muted)]">Possible matches · {counts(warning.possible)}</p>
+                  <p className="text-sm text-muted-foreground">Possible matches · {counts(warning.possible)}</p>
                 )}
               </li>
             ))}
@@ -94,8 +94,8 @@ function ConfirmationDialog({ confirmation, onFinish }: {
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <Button ref={cancelRef} variant="outline" onClick={() => onFinish(false)}>Cancel</Button>
         <Button
-          className={deleting ? "bg-red-800 text-white hover:bg-red-700" :
-            "bg-[var(--film-amber)] text-[#1a1208] hover:bg-[var(--film-amber)]/90"}
+          className={deleting ? "bg-danger-button text-danger-foreground hover:bg-danger-hover" :
+            "bg-primary text-primary-foreground hover:bg-primary-hover"}
           onClick={() => onFinish(true)}
         >
           {deleting ? "Delete copies" : "Confirm change"}

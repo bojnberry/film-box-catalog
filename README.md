@@ -80,3 +80,15 @@ be confirmed from the ownership warning. The same-format filter includes
 possible matches and shows their counts separately. The multiple-format
 filter counts confirmed matches in known formats. See [AGENTS.md](AGENTS.md) for the
 WAL-safe backup and restore procedure and isolated development setup.
+
+## Themes
+
+Use the colour theme selector in the header to switch palettes. Legacy is the
+default. The browser remembers your preference, and the page applies it before
+the first paint.
+
+To add a palette, define its semantic colours in
+[src/styles/themes.css](src/styles/themes.css) and register its ID and display
+name in [src/lib/themes.ts](src/lib/themes.ts). Components use the shared
+Tailwind colour utilities. Run `npm test` to check the new palette's contrast
+and startup behaviour.

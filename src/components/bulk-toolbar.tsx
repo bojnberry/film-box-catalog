@@ -26,7 +26,7 @@ export function BulkToolbar({ disabled, onApply }: {
   return (
     <form
       aria-label="Bulk actions"
-      className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--film-line)] bg-[var(--film-panel)] p-3"
+      className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (disabled || (labelAction && !names.length)) return;
@@ -37,7 +37,7 @@ export function BulkToolbar({ disabled, onApply }: {
     >
       <select
         aria-label="Bulk action"
-        className="h-10 rounded-lg border border-[var(--film-line)] bg-[var(--film-panel)] px-2 text-sm text-[var(--film-cream)]"
+        className="h-10 rounded-lg border border-input bg-card px-2 text-sm text-foreground"
         value={type}
         disabled={disabled}
         onChange={(event) => {
@@ -68,8 +68,8 @@ export function BulkToolbar({ disabled, onApply }: {
       <Button
         type="submit"
         disabled={disabled || (labelAction && !names.length)}
-        className={type === "delete" ? "bg-red-800 text-white hover:bg-red-700" :
-          "bg-[var(--film-amber)] text-[#1a1208] hover:bg-[var(--film-amber)]/90"}
+        className={type === "delete" ? "bg-danger-button text-danger-foreground hover:bg-danger-hover" :
+          "bg-primary text-primary-foreground hover:bg-primary-hover"}
       >
         {type === "delete" ? "Review deletion" : "Apply to selected"}
       </Button>

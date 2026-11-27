@@ -28,7 +28,7 @@ export function FormatSelect({
       disabled={disabled}
       onChange={(e) => onChange(e.target.value as MediaFormat)}
       className={cn(
-        "h-10 shrink-0 rounded-lg border border-[var(--film-line)] bg-[var(--film-panel)] px-2 text-sm text-[var(--film-cream)] outline-none focus-visible:border-[var(--film-amber)] disabled:opacity-50",
+        "h-10 shrink-0 rounded-lg border border-input bg-card px-2 text-sm text-foreground outline-none focus-visible:border-primary disabled:opacity-50",
         className,
       )}
     >

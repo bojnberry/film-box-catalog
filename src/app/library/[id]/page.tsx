@@ -17,7 +17,7 @@ export default async function MoviePage({
         {movieId ? (
           <MovieDetailView movieId={movieId} />
         ) : (
-          <p className="px-5 py-16 text-red-200 sm:px-8">Invalid movie id.</p>
+          <p className="px-5 py-16 text-destructive sm:px-8">Invalid movie id.</p>
         )}
       </main>
     </>
