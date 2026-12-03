@@ -2,15 +2,18 @@
 
 import { useRef, useState, useTransition } from "react";
 import { Film, Loader2, Trash2, Upload } from "lucide-react";
+import { useOperationConfirmation } from "@/components/operation-confirmation";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { confirmedRequest } from "@/lib/confirmed-request";
 import type { MediaFormat } from "@/lib/format";
 import type { ScannedTitle } from "@/lib/scan-types";
 
 type ScanState = "idle" | "scanning" | "review" | "saving" | "saved";
 
 export function ScanWorkspace() {
+  const { confirm, dialog } = useOperationConfirmation();
   const inputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [entries, setEntries] = useState<ScannedTitle[]>([]);
@@ -108,29 +111,17 @@ export function ScanWorkspace() {
     setState("saving");
 
     try {
-      const res = await fetch("/api/movies", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ movies: cleaned, source: "scan" }),
-      });
-      const data = (await res.json()) as {
-        insertedCount?: number;
-        skippedCount?: number;
-        error?: string;
-      };
-
-      if (!res.ok) {
-        throw new Error(data.error || "Save failed.");
+      const data = await confirmedRequest<{ insertedCount: number; skippedCount: number }>(
+        "/api/movies", "POST", { movies: cleaned, source: "scan" }, confirm,
+      );
+      if (!data) {
+        setState("review");
+        return;
       }
-
-      const inserted = data.insertedCount ?? 0;
-      const skipped = data.skippedCount ?? 0;
+      const { insertedCount, skippedCount } = data;
       setSaveMessage(
-        inserted === 0
-          ? `No new titles added${skipped ? ` (${skipped} already in library)` : ""}.`
-          : `Added ${inserted} title${inserted === 1 ? "" : "s"}${
-              skipped ? `, skipped ${skipped} duplicate${skipped === 1 ? "" : "s"}` : ""
-            }.`,
+        `Added ${insertedCount} ${insertedCount === 1 ? "copy" : "copies"}` +
+        (skippedCount ? `, skipped ${skippedCount} invalid entries.` : "."),
       );
       setState("saved");
       startTransition(() => undefined);
@@ -142,11 +133,12 @@ export function ScanWorkspace() {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-5 pb-16 sm:px-8">
+      {dialog}
       <section className="animate-fade-up">
-        <h1 className="font-[family-name:var(--font-display)] text-4xl tracking-[0.06em] text-[var(--film-cream)] sm:text-5xl">
+        <h1 className="font-[family-name:var(--font-display)] text-4xl tracking-[0.06em] text-foreground sm:text-5xl">
           Scan a shelf
         </h1>
-        <p className="mt-3 max-w-xl text-base text-[var(--film-muted)] sm:text-lg">
+        <p className="mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
           Drop a photo of movie boxes or spines. Prefers Grok Vision (xAI API),
           then local Ollama if running, otherwise Tesseract. Confirm titles and
           mark DVD / Blu-ray / VHS, then save.
@@ -154,19 +146,19 @@ export function ScanWorkspace() {
       </section>
 
       <section
-        className="animate-fade-up-delay group relative overflow-hidden rounded-2xl border border-[var(--film-line)] bg-[var(--film-panel)]/80 shadow-[0_24px_80px_rgba(0,0,0,0.35)] backdrop-blur-sm"
+        className="animate-fade-up-delay group relative overflow-hidden rounded-2xl border border-border bg-card/80 shadow-[0_24px_80px_var(--tw-shadow-color)] shadow-scrim/35 backdrop-blur-sm"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
           void handleFile(e.dataTransfer.files?.[0]);
         }}
       >
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(212,160,74,0.12),transparent_55%)]" />
+        <div className="pointer-events-none absolute inset-0 scan-glow" />
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={state === "scanning" || state === "saving"}
-          className="relative flex min-h-[220px] w-full flex-col items-center justify-center gap-4 px-6 py-12 text-center transition-colors hover:bg-white/[0.02] disabled:opacity-70 sm:min-h-[280px]"
+          className="relative flex min-h-[220px] w-full flex-col items-center justify-center gap-4 px-6 py-12 text-center transition-colors hover:bg-hover-surface disabled:opacity-70 sm:min-h-[280px]"
         >
           {previewUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -178,14 +170,14 @@ export function ScanWorkspace() {
           ) : null}
           <div className="relative z-10 flex flex-col items-center gap-3">
             {state === "scanning" ? (
-              <Loader2 className="size-10 animate-spin text-[var(--film-amber)]" />
+              <Loader2 className="size-10 animate-spin text-primary" />
             ) : (
-              <Upload className="size-10 text-[var(--film-amber)]" />
+              <Upload className="size-10 text-primary" />
             )}
-            <span className="font-[family-name:var(--font-display)] text-xl tracking-[0.12em] text-[var(--film-cream)] uppercase">
+            <span className="font-[family-name:var(--font-display)] text-xl tracking-[0.12em] text-foreground uppercase">
               {state === "scanning" ? "Reading titles…" : "Upload shelf photo"}
             </span>
-            <span className="max-w-sm text-sm text-[var(--film-muted)]">
+            <span className="max-w-sm text-sm text-muted-foreground">
               JPEG, PNG, WebP, or GIF — up to 12MB. Offline OCR may take longer
               on the first run.
             </span>
@@ -203,7 +195,7 @@ export function ScanWorkspace() {
       {error ? (
         <p
           role="alert"
-          className="rounded-lg border border-red-500/30 bg-red-950/40 px-4 py-3 text-sm text-red-200"
+          className="rounded-lg border border-danger-border bg-danger-surface px-4 py-3 text-sm text-destructive"
         >
           {error}
         </p>
@@ -212,7 +204,7 @@ export function ScanWorkspace() {
       {warning ? (
         <p
           role="status"
-          className="rounded-lg border border-[var(--film-amber)]/40 bg-[var(--film-amber)]/10 px-4 py-3 text-sm text-[var(--film-cream)]"
+          className="rounded-lg border border-warning bg-warning-surface px-4 py-3 text-sm text-warning"
         >
           Grok Vision failed, fell back to {engine ?? "OCR"}: {warning}
         </p>
@@ -222,14 +214,14 @@ export function ScanWorkspace() {
         <section className="animate-fade-up space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="font-[family-name:var(--font-display)] text-2xl tracking-[0.08em] text-[var(--film-cream)]">
+              <h2 className="font-[family-name:var(--font-display)] text-2xl tracking-[0.08em] text-foreground">
                 Confirm titles
               </h2>
-              <p className="mt-1 text-sm text-[var(--film-muted)]">
+              <p className="mt-1 text-sm text-muted-foreground">
                 Edit titles, set DVD / Blu-ray / VHS, then add to your library.
               </p>
             </div>
-            <span className="rounded-md border border-[var(--film-amber)]/40 bg-[var(--film-amber)]/10 px-2.5 py-1 text-xs text-[var(--film-amber)]">
+            <span className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs text-primary">
               {engine === "grok"
                 ? "Grok Vision — edit anything that looks off"
                 : engine === "ollama"
@@ -238,7 +230,7 @@ export function ScanWorkspace() {
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--film-muted)]">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span>Set all to</span>
             <Button
               type="button"
@@ -246,7 +238,7 @@ export function ScanWorkspace() {
               size="sm"
               disabled={state === "saving" || state === "saved"}
               onClick={() => setAllFormats("dvd")}
-              className="border-[var(--film-line)] bg-transparent text-[var(--film-cream)] hover:bg-white/5"
+              className="border-border bg-transparent text-foreground hover:bg-hover-surface"
             >
               DVD
             </Button>
@@ -256,7 +248,7 @@ export function ScanWorkspace() {
               size="sm"
               disabled={state === "saving" || state === "saved"}
               onClick={() => setAllFormats("bluray")}
-              className="border-[var(--film-line)] bg-transparent text-[var(--film-cream)] hover:bg-white/5"
+              className="border-border bg-transparent text-foreground hover:bg-hover-surface"
             >
               Blu-ray
             </Button>
@@ -266,7 +258,7 @@ export function ScanWorkspace() {
               size="sm"
               disabled={state === "saving" || state === "saved"}
               onClick={() => setAllFormats("vhs")}
-              className="border-[var(--film-line)] bg-transparent text-[var(--film-cream)] hover:bg-white/5"
+              className="border-border bg-transparent text-foreground hover:bg-hover-surface"
             >
               VHS
             </Button>
@@ -279,12 +271,12 @@ export function ScanWorkspace() {
                 className="flex flex-col gap-2 sm:flex-row sm:items-center"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <Film className="size-4 shrink-0 text-[var(--film-amber)]/70" />
+                  <Film className="size-4 shrink-0 text-primary" />
                   <Input
                     value={entry.title}
                     onChange={(e) => updateTitle(index, e.target.value)}
                     placeholder="Movie title"
-                    className="h-10 border-[var(--film-line)] bg-[var(--film-panel)] text-[var(--film-cream)] placeholder:text-[var(--film-muted)]/60"
+                    className="h-10 border-input bg-card text-foreground placeholder:text-muted-foreground"
                     disabled={state === "saving" || state === "saved"}
                   />
                 </div>
@@ -303,7 +295,7 @@ export function ScanWorkspace() {
                     aria-label="Remove title"
                     onClick={() => removeEntry(index)}
                     disabled={state === "saving" || state === "saved"}
-                    className="text-[var(--film-muted)] hover:text-red-300"
+                    className="text-muted-foreground hover:text-destructive"
                   >
                     <Trash2 className="size-4" />
                   </Button>
@@ -318,7 +310,7 @@ export function ScanWorkspace() {
               variant="outline"
               onClick={addBlankEntry}
               disabled={state === "saving" || state === "saved"}
-              className="border-[var(--film-line)] bg-transparent text-[var(--film-cream)] hover:bg-white/5"
+              className="border-border bg-transparent text-foreground hover:bg-hover-surface"
             >
               Add blank row
             </Button>
@@ -326,7 +318,7 @@ export function ScanWorkspace() {
               type="button"
               onClick={() => void saveTitles()}
               disabled={state === "saving" || state === "saved"}
-              className="bg-[var(--film-amber)] text-[#1a1208] hover:bg-[var(--film-amber)]/90"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               {state === "saving" ? (
                 <>
@@ -341,14 +333,14 @@ export function ScanWorkspace() {
               type="button"
               variant="ghost"
               onClick={resetReview}
-              className="text-[var(--film-muted)] hover:text-[var(--film-cream)]"
+              className="text-muted-foreground hover:text-foreground"
             >
               Start over
             </Button>
           </div>
 
           {saveMessage ? (
-            <p className="rounded-lg border border-[var(--film-amber)]/30 bg-[var(--film-amber)]/10 px-4 py-3 text-sm text-[var(--film-cream)]">
+            <p className="rounded-lg border border-success bg-success-surface px-4 py-3 text-sm text-success">
               {saveMessage}{" "}
               <a href="/library" className="underline underline-offset-2">
                 Open library

@@ -1,7 +1,12 @@
 import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
+import type { BulkAction } from "./bulk-actions";
+
 import { getDb } from "./db";
-import { isMediaFormat, type MediaFormat } from "./format";
-import { imdbUrlFor, lookupImdbByTitle } from "./imdb";
+import { FORMAT_LABELS, isMediaFormat, type MediaFormat } from "./format";
+import { imdbUrlFor, lookupImdbByTitle, type ImdbLookup } from "./imdb";
+import { requireConfirmation } from "./confirmation";
+import { createOwnershipLookup, findDuplicateWarnings, type FormatCounts } from "./ownership";
+import type { OwnershipFilter, SortDirection, SortField } from "./library-options";
 import { normalizeTitle } from "./normalize";
 import {
   genres,
@@ -27,12 +32,19 @@ export type MovieListItem = Movie & {
 
 export type MovieDetail = MovieListItem;
 
+export type LibraryMovie = MovieListItem & {
+  ownership: { confirmed: FormatCounts; possible: FormatCounts };
+};
+
 export type ListMoviesOptions = {
   query?: string;
   format?: MediaFormat;
   genre?: string;
   tag?: string;
   watched?: boolean;
+  sort?: SortField;
+  direction?: SortDirection;
+  ownership?: OwnershipFilter;
 };
 
 function normalizeLabel(name: string): string {
@@ -168,7 +180,41 @@ function attachMeta(rows: Movie[]): MovieListItem[] {
   }));
 }
 
-export function listMovies(options: ListMoviesOptions = {}): MovieListItem[] {
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function compareMovies(a: MovieListItem, b: MovieListItem, options: ListMoviesOptions) {
+  const direction = options.direction === "desc" ? -1 : 1;
+  let order = 0;
+  switch (options.sort ?? "title") {
+    case "title":
+      order = compareText(a.title, b.title);
+      break;
+    case "format":
+      order = compareText(FORMAT_LABELS[a.format], FORMAT_LABELS[b.format]);
+      break;
+    case "watched":
+      order = Number(a.watched) - Number(b.watched);
+      break;
+    case "added":
+      order = a.createdAt.getTime() - b.createdAt.getTime();
+      break;
+    case "year":
+    case "genre": {
+      const byYear = options.sort === "year";
+      const left = byYear ? a.year?.match(/^\d{4}/)?.[0] : a.genres[0];
+      const right = byYear ? b.year?.match(/^\d{4}/)?.[0] : b.genres[0];
+      if (Boolean(left) !== Boolean(right)) return left ? -1 : 1;
+      order = compareText(left ?? "", right ?? "");
+      break;
+    }
+  }
+  return direction * order || compareText(a.title, b.title) ||
+    compareText(a.format, b.format) || a.id - b.id;
+}
+
+export function listMovies(options: ListMoviesOptions = {}): LibraryMovie[] {
   const db = getDb();
   const q = options.query?.trim();
   const filters = [];
@@ -212,7 +258,20 @@ export function listMovies(options: ListMoviesOptions = {}): MovieListItem[] {
     .orderBy(asc(movies.title), asc(movies.format))
     .all();
 
-  return attachMeta(rows);
+  const getOwnership = createOwnershipLookup(where ? db.select().from(movies).all() : rows);
+  return attachMeta(rows).map((row) => ({
+    ...row,
+    ownership: getOwnership(row, row.id),
+  })).filter(({ format, ownership }) => {
+    const { confirmed, possible } = ownership;
+    if (options.ownership === "same-format") {
+      return confirmed[format] > 1 || possible[format] > 0;
+    }
+    if (options.ownership === "multiple-formats") {
+      return [confirmed.dvd, confirmed.bluray, confirmed.vhs].filter(Boolean).length > 1;
+    }
+    return true;
+  }).sort((a, b) => compareMovies(a, b, options));
 }
 
 export function getMovie(id: number): MovieDetail | null {
@@ -230,55 +289,55 @@ export function listTags(): Tag[] {
   return getDb().select().from(tags).orderBy(asc(tags.name)).all();
 }
 
-export function addMovies(
+export async function addMovies(
   items: MovieInput[],
   source: "scan" | "manual",
-): { inserted: Movie[]; skipped: string[] } {
-  const db = getDb();
-  const inserted: Movie[] = [];
-  const skipped: string[] = [];
-  const seen = new Set<string>();
-
-  for (const item of items) {
+  token?: unknown,
+) {
+  const prepared = items.flatMap((item, index) => {
     const title = item.title.trim();
-    if (!title) continue;
-
-    const format: MediaFormat = isMediaFormat(item.format)
-      ? item.format
-      : "unknown";
-    const normalized = normalizeTitle(title);
-    if (!normalized) {
-      skipped.push(title);
-      continue;
-    }
-
-    const dedupeKey = `${normalized}::${format}`;
-    if (seen.has(dedupeKey)) {
-      skipped.push(title);
-      continue;
-    }
-    seen.add(dedupeKey);
-
+    const normalizedTitle = normalizeTitle(title);
+    if (!normalizedTitle) return [];
+    return [{
+      id: -(index + 1),
+      title,
+      normalizedTitle,
+      format: item.format ?? "unknown" as MediaFormat,
+    }];
+  });
+  const metadata = new Map<string, ImdbLookup | null>();
+  for (const { title } of prepared) {
+    if (metadata.has(title)) continue;
     try {
-      const row = db
-        .insert(movies)
-        .values({
-          title,
-          normalizedTitle: normalized,
-          format,
-          source,
-          watched: false,
-          createdAt: new Date(),
-        })
-        .returning()
-        .get();
-      inserted.push(row);
-    } catch {
-      skipped.push(title);
+      metadata.set(title, await lookupImdbByTitle(title));
+    } catch (error) {
+      console.error("IMDb enrich failed", error);
+      metadata.set(title, null);
     }
   }
+  const changes = prepared.map((item) => ({
+    ...item,
+    imdbId: metadata.get(item.title)?.imdbId ?? null,
+    year: metadata.get(item.title)?.year ?? null,
+  }));
 
-  return { inserted, skipped };
+  const db = getDb();
+  return db.transaction(() => {
+    const warnings = findDuplicateWarnings(db.select().from(movies).all(), changes);
+    const confirmation = requireConfirmation(["add", source, items, changes], token, warnings);
+    if (confirmation) return { confirmation };
+    const inserted = changes.map(({ title, normalizedTitle, format, imdbId, year }) => {
+      const row = db.insert(movies)
+        .values({ title, normalizedTitle, format, source, imdbId, year })
+        .returning()
+        .get();
+      const genreNames = metadata.get(title)?.genres ?? [];
+      if (genreNames.length) setMovieGenres(row.id, genreNames);
+      return row;
+    });
+    const skipped = items.filter((item) => !normalizeTitle(item.title)).map((item) => item.title);
+    return { inserted: attachMeta(inserted), skipped };
+  }, { behavior: "immediate" });
 }
 
 export async function enrichMovieFromImdb(
@@ -305,16 +364,6 @@ export async function enrichMovieFromImdb(
   }
 
   return getMovie(id);
-}
-
-export async function enrichMoviesFromImdb(ids: number[]): Promise<void> {
-  for (const id of ids) {
-    try {
-      await enrichMovieFromImdb(id);
-    } catch (error) {
-      console.error("IMDb enrich failed", id, error);
-    }
-  }
 }
 
 export type MoviePatch = {
@@ -378,12 +427,113 @@ export function updateMovie(
   return getMovie(id);
 }
 
-export function updateMovieFormat(id: number, format: MediaFormat): Movie | null {
-  return updateMovie(id, { format });
+export function patchMovie(id: number, patch: MoviePatch, token?: unknown) {
+  const db = getDb();
+  return db.transaction(() => {
+    const current = db.select().from(movies).where(eq(movies.id, id)).get();
+    if (!current) return null;
+    if (patch.format !== undefined) {
+      const warnings = patch.format === current.format ? [] : findDuplicateWarnings(
+        db.select().from(movies).all(),
+        [{ ...current, format: patch.format }],
+      );
+      const confirmation = requireConfirmation(["patch", id, patch, current.format], token, warnings);
+      if (confirmation) return { confirmation };
+    }
+    const movie = updateMovie(id, patch);
+    return movie ? { movie } : null;
+  }, { behavior: "immediate" });
 }
 
 export function deleteMovie(id: number): boolean {
   const db = getDb();
   const result = db.delete(movies).where(eq(movies.id, id)).run();
   return result.changes > 0;
+}
+
+export function modifyMovies(ids: number[], action: BulkAction, token?: unknown) {
+  const db = getDb();
+  return db.transaction(() => {
+    const orderedIds = [...ids].sort((a, b) => a - b);
+    const selected = orderedIds.map((id) => db.select().from(movies).where(eq(movies.id, id)).get());
+    if (selected.some((movie) => !movie)) return { missing: true };
+    const copies = selected.filter((movie): movie is Movie => Boolean(movie));
+
+    if (action.type === "change-format" || action.type === "delete") {
+      const changes = action.type === "change-format"
+        ? copies.filter((copy) => copy.format !== action.format)
+          .map((copy) => ({ ...copy, format: action.format }))
+        : [];
+      const warnings = changes.length
+        ? findDuplicateWarnings(db.select().from(movies).all(), changes)
+        : [];
+      const confirmation = requireConfirmation(
+        ["bulk", orderedIds, action, copies.map((movie) => movie.format)],
+        token,
+        warnings,
+        action.type === "delete" ? copies.length : undefined,
+      );
+      if (confirmation) return { confirmation };
+    }
+
+    switch (action.type) {
+      case "mark-watched":
+      case "mark-unwatched": {
+        const watched = action.type === "mark-watched";
+        const today = new Date(new Date().toISOString().slice(0, 10));
+        for (const movie of copies) {
+          db.update(movies).set({
+            watched,
+            watchedAt: watched ? movie.watchedAt ?? today : null,
+          }).where(eq(movies.id, movie.id)).run();
+        }
+        break;
+      }
+      case "change-format":
+        for (const movie of copies) {
+          if (movie.format !== action.format) {
+            db.update(movies).set({ format: action.format })
+              .where(eq(movies.id, movie.id)).run();
+          }
+        }
+        break;
+      case "delete":
+        for (const id of orderedIds) deleteMovie(id);
+        break;
+      case "add-tags":
+        for (const tagId of new Set(ensureTagIds(action.names))) {
+          for (const movieId of orderedIds) {
+            db.insert(movieTags).values({ movieId, tagId }).onConflictDoNothing().run();
+          }
+        }
+        break;
+      case "add-genres":
+        for (const genreId of new Set(ensureGenreIds(action.names))) {
+          for (const movieId of orderedIds) {
+            db.insert(movieGenres).values({ movieId, genreId }).onConflictDoNothing().run();
+          }
+        }
+        break;
+      case "remove-tags":
+        for (const name of new Set(action.names.map(normalizeLabel))) {
+          const tag = db.select().from(tags).where(eq(tags.normalizedName, name)).get();
+          if (!tag) continue;
+          for (const movieId of orderedIds) {
+            db.delete(movieTags).where(and(eq(movieTags.movieId, movieId), eq(movieTags.tagId, tag.id))).run();
+          }
+        }
+        break;
+      case "remove-genres":
+        for (const name of new Set(action.names.map(normalizeLabel))) {
+          const genre = db.select().from(genres).where(eq(genres.normalizedName, name)).get();
+          if (!genre) continue;
+          for (const movieId of orderedIds) {
+            db.delete(movieGenres).where(and(eq(movieGenres.movieId, movieId), eq(movieGenres.genreId, genre.id))).run();
+          }
+        }
+        break;
+    }
+
+    return { affectedCount: copies.length };
+  }, { behavior: "immediate" });
 }

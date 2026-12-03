@@ -1,168 +1,198 @@
 "use client";
 
 import Link from "next/link";
-import { useDeferredValue, useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { BulkToolbar } from "@/components/bulk-toolbar";
+import type { BulkAction } from "@/lib/bulk-actions";
+import { useOperationConfirmation } from "@/components/operation-confirmation";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { FORMAT_LABELS, type MediaFormat } from "@/lib/format";
-
-type Movie = {
-  id: number;
-  title: string;
-  format: MediaFormat;
-  source: "scan" | "manual";
-  watched: boolean;
-  watchedAt: string | number | Date | null;
-  genres: string[];
-  tags: string[];
-  createdAt: string | number | Date;
-};
+import { confirmedRequest } from "@/lib/confirmed-request";
+import { FORMAT_LABELS, MEDIA_FORMATS, type MediaFormat } from "@/lib/format";
+import { isSortField, SORT_FIELDS, type OwnershipFilter } from "@/lib/library-options";
+import type { LibraryMovie as Movie } from "@/lib/movies";
+import { saveSortPreference, useSortPreference } from "@/lib/sort-preference";
 
 type NamedItem = { id: number; name: string };
 
 const filterSelectClass =
-  "h-11 rounded-lg border border-[var(--film-line)] bg-[var(--film-panel)] px-3 text-sm text-[var(--film-cream)] outline-none focus-visible:border-[var(--film-amber)]";
+  "h-11 rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus-visible:border-primary";
 
 export function LibraryWorkspace() {
+  const { confirm, dialog } = useOperationConfirmation();
   const [query, setQuery] = useState("");
-  const deferredQuery = useDeferredValue(query);
   const [formatFilter, setFormatFilter] = useState<MediaFormat | "all">("all");
   const [genreFilter, setGenreFilter] = useState("all");
   const [tagFilter, setTagFilter] = useState("all");
-  const deferredFormat = useDeferredValue(formatFilter);
-  const deferredGenre = useDeferredValue(genreFilter);
-  const deferredTag = useDeferredValue(tagFilter);
-
-  const [movies, setMovies] = useState<Movie[]>([]);
+  const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter | "all">("all");
+  const { sort, direction } = useSortPreference();
+  const [revision, setRevision] = useState(0);
+  const [labelRevision, setLabelRevision] = useState(0);
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
+  const [results, setResults] = useState<{ key: string; movies: Movie[]; error?: string }>();
   const [genres, setGenres] = useState<NamedItem[]>([]);
   const [tags, setTags] = useState<NamedItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [manualTitle, setManualTitle] = useState("");
   const [manualFormat, setManualFormat] = useState<MediaFormat>("unknown");
-  const [isPending, startTransition] = useTransition();
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
-  async function refreshMeta() {
-    const [genreRes, tagRes] = await Promise.all([
-      fetch("/api/genres"),
-      fetch("/api/tags"),
-    ]);
-    const genreData = (await genreRes.json()) as { genres?: NamedItem[] };
-    const tagData = (await tagRes.json()) as { tags?: NamedItem[] };
-    if (genreRes.ok) setGenres(genreData.genres ?? []);
-    if (tagRes.ok) setTags(tagData.tags ?? []);
+  const params = new URLSearchParams({ sort, direction });
+  if (query.trim()) params.set("q", query.trim());
+  if (formatFilter !== "all") params.set("format", formatFilter);
+  if (genreFilter !== "all") params.set("genre", genreFilter);
+  if (tagFilter !== "all") params.set("tag", tagFilter);
+  if (ownershipFilter !== "all") params.set("ownership", ownershipFilter);
+  const search = params.toString();
+  const requestKey = `${revision}:${search}`;
+  const loading = results?.key !== requestKey;
+  const movies = loading ? [] : results.movies;
+  const selectedIds = movies.filter((movie) => selected.has(movie.id)).map((movie) => movie.id);
+  const allSelected = movies.length > 0 && selectedIds.length === movies.length;
+  const hasFilters = Boolean(query.trim()) || [formatFilter, genreFilter, tagFilter, ownershipFilter]
+    .some((value) => value !== "all");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    async function load() {
+      try {
+        const response = await fetch(`/api/movies?${search}`, { signal });
+        const data = await response.json() as { movies?: Movie[]; error?: string };
+        if (!response.ok) throw new Error(data.error || "Could not load library.");
+        if (!signal.aborted) {
+          const matches = data.movies ?? [];
+          setResults({ key: requestKey, movies: matches });
+          const ids = new Set(matches.map((movie) => movie.id));
+          setSelected((previous) => new Set([...previous].filter((id) => ids.has(id))));
+        }
+      } catch (cause) {
+        if (!signal.aborted) setResults({
+          key: requestKey,
+          movies: [],
+          error: cause instanceof Error ? cause.message : "Could not load library.",
+        });
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [requestKey, search]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    async function loadLabels() {
+      try {
+        const [genreRes, tagRes] = await Promise.all([
+          fetch("/api/genres", { signal }),
+          fetch("/api/tags", { signal }),
+        ]);
+        const genreData = await genreRes.json() as { genres?: NamedItem[] };
+        const tagData = await tagRes.json() as { tags?: NamedItem[] };
+        if (!signal.aborted) {
+          if (genreRes.ok) setGenres(genreData.genres ?? []);
+          if (tagRes.ok) setTags(tagData.tags ?? []);
+        }
+      } catch (cause) {
+        if (!signal.aborted) setError(cause instanceof Error ? cause.message : "Could not load filters.");
+      }
+    }
+    void loadLabels();
+    return () => controller.abort();
+  }, [labelRevision]);
+
+  function refresh() {
+    setRevision((previous) => previous + 1);
   }
 
-  async function loadMovies(
-    q: string,
-    format: MediaFormat | "all",
-    genre: string,
-    tag: string,
-  ) {
+  function changeFilter() {
+    setSelected(new Set());
     setError(null);
-    setLoading(true);
+    refresh();
+  }
+
+  function toggleSelected(id: number, checked: boolean) {
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  async function mutate(action: () => Promise<boolean>) {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setError(null);
     try {
-      const params = new URLSearchParams();
-      if (q.trim()) params.set("q", q.trim());
-      if (format !== "all") params.set("format", format);
-      if (genre !== "all") params.set("genre", genre);
-      if (tag !== "all") params.set("tag", tag);
-      const res = await fetch(`/api/movies?${params.toString()}`);
-      const data = (await res.json()) as { movies?: Movie[]; error?: string };
-      if (!res.ok) throw new Error(data.error || "Could not load library.");
-      setMovies(data.movies ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load library.");
-      setMovies([]);
+      if (await action()) {
+        refresh();
+        setLabelRevision((previous) => previous + 1);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not save changes.");
     } finally {
-      setLoading(false);
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
-  useEffect(() => {
-    void refreshMeta();
-  }, []);
-
-  useEffect(() => {
-    startTransition(() => {
-      void loadMovies(deferredQuery, deferredFormat, deferredGenre, deferredTag);
-    });
-  }, [deferredQuery, deferredFormat, deferredGenre, deferredTag]);
-
-  async function addManual() {
+  function addManual() {
     const title = manualTitle.trim();
     if (!title) return;
-    setError(null);
-    try {
-      const res = await fetch("/api/movies", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+    return mutate(async () => {
+      const data = await confirmedRequest<{ insertedCount: number }>(
+        "/api/movies", "POST", {
           movies: [{ title, format: manualFormat }],
           source: "manual",
-        }),
-      });
-      const data = (await res.json()) as {
-        insertedCount?: number;
-        skippedCount?: number;
-        error?: string;
-      };
-      if (!res.ok) throw new Error(data.error || "Could not add title.");
-      if ((data.insertedCount ?? 0) === 0) {
-        setError("That title + format is already in your library.");
-      } else {
-        setManualTitle("");
-        await refreshMeta();
-        await loadMovies(query, formatFilter, genreFilter, tagFilter);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not add title.");
-    }
+        }, confirm,
+      );
+      if (!data) return false;
+      if (data.insertedCount === 0) throw new Error("Enter a valid movie title.");
+      setManualTitle("");
+      return true;
+    });
   }
 
-  async function patchMovie(id: number, body: Record<string, unknown>) {
-    setError(null);
-    try {
-      const res = await fetch(`/api/movies/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = (await res.json()) as { movie?: Movie; error?: string };
-      if (!res.ok) throw new Error(data.error || "Could not update.");
-      if (data.movie) {
-        setMovies((prev) =>
-          prev.map((m) => (m.id === id ? { ...m, ...data.movie! } : m)),
-        );
-        if (body.tags) await refreshMeta();
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update.");
-    }
+  function patchMovie(id: number, body: Record<string, unknown>) {
+    return mutate(async () => Boolean(await confirmedRequest(
+      `/api/movies/${id}`, "PATCH", body, confirm,
+    )));
   }
 
-  async function removeMovie(id: number) {
-    setError(null);
-    try {
-      const res = await fetch(`/api/movies/${id}`, { method: "DELETE" });
-      const data = (await res.json()) as { error?: string };
-      if (!res.ok) throw new Error(data.error || "Could not delete.");
-      setMovies((prev) => prev.filter((m) => m.id !== id));
-      await refreshMeta();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete.");
-    }
+  function removeMovie(id: number) {
+    return mutate(async () => {
+      const response = await fetch(`/api/movies/${id}`, { method: "DELETE" });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Could not delete.");
+      return true;
+    });
+  }
+
+  function applyBulk(action: BulkAction) {
+    if (loading || !selectedIds.length) return;
+    return mutate(async () => {
+      const data = await confirmedRequest<{ affectedCount: number }>(
+        "/api/movies/bulk", "POST", { ids: selectedIds, action }, confirm,
+      );
+      if (!data) return false;
+      setSelected(new Set());
+      return true;
+    });
   }
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-5 pb-16 sm:px-8">
+      {dialog}
       <section className="animate-fade-up">
-        <h1 className="font-[family-name:var(--font-display)] text-4xl tracking-[0.06em] text-[var(--film-cream)] sm:text-5xl">
+        <h1 className="font-[family-name:var(--font-display)] text-4xl tracking-[0.06em] text-foreground sm:text-5xl">
           Library
         </h1>
-        <p className="mt-3 max-w-xl text-base text-[var(--film-muted)] sm:text-lg">
+        <p className="mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
           Search and filter by format, genre, or tag. Open a title for IMDb,
           watched status, and more.
         </p>
@@ -170,12 +200,12 @@ export function LibraryWorkspace() {
 
       <section className="animate-fade-up-delay space-y-4">
         <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[var(--film-muted)]" />
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setQuery(e.target.value); changeFilter(); }}
             placeholder="Search titles…"
-            className="h-11 border-[var(--film-line)] bg-[var(--film-panel)] pl-10 text-[var(--film-cream)] placeholder:text-[var(--film-muted)]/60"
+            className="h-11 border-input bg-card pl-10 text-foreground placeholder:text-muted-foreground"
             aria-label="Search movies"
           />
         </div>
@@ -183,9 +213,10 @@ export function LibraryWorkspace() {
         <div className="grid gap-2 sm:grid-cols-3">
           <select
             value={formatFilter}
-            onChange={(e) =>
-              setFormatFilter(e.target.value as MediaFormat | "all")
-            }
+            onChange={(e) => {
+              setFormatFilter(e.target.value as MediaFormat | "all");
+              changeFilter();
+            }}
             aria-label="Filter by format"
             className={filterSelectClass}
           >
@@ -198,7 +229,7 @@ export function LibraryWorkspace() {
 
           <select
             value={genreFilter}
-            onChange={(e) => setGenreFilter(e.target.value)}
+            onChange={(e) => { setGenreFilter(e.target.value); changeFilter(); }}
             aria-label="Filter by genre"
             className={filterSelectClass}
           >
@@ -212,7 +243,7 @@ export function LibraryWorkspace() {
 
           <select
             value={tagFilter}
-            onChange={(e) => setTagFilter(e.target.value)}
+            onChange={(e) => { setTagFilter(e.target.value); changeFilter(); }}
             aria-label="Filter by tag"
             className={filterSelectClass}
           >
@@ -223,7 +254,54 @@ export function LibraryWorkspace() {
               </option>
             ))}
           </select>
+          <select
+            value={ownershipFilter}
+            onChange={(e) => {
+              setOwnershipFilter(e.target.value as OwnershipFilter | "all");
+              changeFilter();
+            }}
+            aria-label="Filter by ownership"
+            className={filterSelectClass}
+          >
+            <option value="all">Any ownership</option>
+            <option value="same-format">Multiple copies in this format</option>
+            <option value="multiple-formats">Owned in multiple formats</option>
+          </select>
+          <select
+            value={sort}
+            onChange={(e) => {
+              const value = e.target.value;
+              if (isSortField(value)) {
+                saveSortPreference(value, direction);
+                refresh();
+              }
+            }}
+            aria-label="Sort by"
+            className={filterSelectClass}
+          >
+            {Object.entries(SORT_FIELDS).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+          <select
+            value={direction}
+            onChange={(e) => {
+              saveSortPreference(sort, e.target.value === "desc" ? "desc" : "asc");
+              refresh();
+            }}
+            aria-label="Sort direction"
+            className={filterSelectClass}
+          >
+            <option value="asc">Ascending</option>
+            <option value="desc">Descending</option>
+          </select>
         </div>
+
+        {ownershipFilter === "same-format" && (
+          <p className="text-sm text-muted-foreground">
+            Includes possible matches when film identity is uncertain.
+          </p>
+        )}
 
         <form
           className="flex flex-col gap-2 sm:flex-row"
@@ -236,7 +314,7 @@ export function LibraryWorkspace() {
             value={manualTitle}
             onChange={(e) => setManualTitle(e.target.value)}
             placeholder="Add a title manually"
-            className="h-10 border-[var(--film-line)] bg-[var(--film-panel)] text-[var(--film-cream)] placeholder:text-[var(--film-muted)]/60"
+            className="h-10 border-input bg-card text-foreground placeholder:text-muted-foreground"
           />
           <FormatSelect
             value={manualFormat}
@@ -245,82 +323,91 @@ export function LibraryWorkspace() {
           />
           <Button
             type="submit"
-            className="bg-[var(--film-amber)] text-[#1a1208] hover:bg-[var(--film-amber)]/90"
+            disabled={saving}
+            className="bg-primary text-primary-foreground hover:bg-primary-hover"
           >
             <Plus className="size-4" />
             Add
           </Button>
         </form>
 
-        {error ? (
+        {error || (!loading && results.error) ? (
           <p
             role="alert"
-            className="rounded-lg border border-red-500/30 bg-red-950/40 px-4 py-3 text-sm text-red-200"
+            className="rounded-lg border border-danger-border bg-danger-surface px-4 py-3 text-sm text-destructive"
           >
-            {error}
+            {error ?? results?.error}
           </p>
         ) : null}
 
-        {loading || isPending ? (
-          <div className="flex items-center gap-2 py-10 text-sm text-[var(--film-muted)]">
-            <Loader2 className="size-4 animate-spin text-[var(--film-amber)]" />
+        <div className="flex flex-wrap items-center gap-3 text-sm text-foreground">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              ref={(input) => { if (input) input.indeterminate = !allSelected && selectedIds.length > 0; }}
+              checked={allSelected}
+              disabled={saving || !movies.length}
+              onChange={(event) => setSelected(new Set(
+                event.target.checked ? movies.map((movie) => movie.id) : [],
+              ))}
+              className="size-4 accent-primary"
+            />
+            Select all matching
+          </label>
+          <span aria-live="polite">{loading ? selected.size : selectedIds.length} selected</span>
+          <Button type="button" variant="ghost" disabled={saving || !selected.size}
+            onClick={() => setSelected(new Set())}>
+            Deselect all
+          </Button>
+        </div>
+
+        {selected.size > 0 && (
+          <BulkToolbar disabled={saving || loading || !selectedIds.length} onApply={(action) => void applyBulk(action)} />
+        )}
+
+        {loading ? (
+          <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin text-primary" />
             Loading library…
           </div>
         ) : movies.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[var(--film-line)] px-6 py-14 text-center">
-            <p className="font-[family-name:var(--font-display)] text-xl tracking-[0.1em] text-[var(--film-cream)] uppercase">
-              {query.trim() ||
-              formatFilter !== "all" ||
-              genreFilter !== "all" ||
-              tagFilter !== "all"
+          <div className="rounded-2xl border border-dashed border-border px-6 py-14 text-center">
+            <p className="font-[family-name:var(--font-display)] text-xl tracking-[0.1em] text-foreground uppercase">
+              {hasFilters
                 ? "No matches"
                 : "Shelf is empty"}
             </p>
-            <p className="mt-2 text-sm text-[var(--film-muted)]">
-              {query.trim() ||
-              formatFilter !== "all" ||
-              genreFilter !== "all" ||
-              tagFilter !== "all"
+            <p className="mt-2 text-sm text-muted-foreground">
+              {hasFilters
                 ? "Try another search or clear filters."
                 : "Scan a photo on the home page, or add a title above."}
             </p>
           </div>
         ) : (
-          <ul className="divide-y divide-[var(--film-line)] overflow-hidden rounded-2xl border border-[var(--film-line)] bg-[var(--film-panel)]/70">
+          <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card/70">
             {movies.map((movie) => (
               <li
                 key={movie.id}
-                className="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-white/[0.03]"
+                data-selected={selected.has(movie.id)}
+                className="flex flex-col gap-3 px-4 py-3 transition-colors hover:bg-hover-surface data-[selected=true]:bg-selected-surface"
               >
-                <div className="flex items-start gap-3">
-                  <label
-                    className="mt-1 flex shrink-0 items-center"
-                    title={movie.watched ? "Mark unwatched" : "Mark watched"}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={Boolean(movie.watched)}
-                      onChange={(e) =>
-                        void patchMovie(movie.id, {
-                          watched: e.target.checked,
-                          watchedAt: e.target.checked
-                            ? new Date().toISOString().slice(0, 10)
-                            : null,
-                        })
-                      }
-                      className="size-4 accent-[var(--film-amber)]"
-                      aria-label={`Watched ${movie.title}`}
-                    />
-                  </label>
-
+                <div className="flex flex-wrap items-start gap-3">
+                  <input
+                    type="checkbox"
+                    checked={selected.has(movie.id)}
+                    disabled={saving}
+                    onChange={(event) => toggleSelected(movie.id, event.target.checked)}
+                    className="mt-1 size-4 shrink-0 accent-primary"
+                    aria-label={`Select ${movie.title} (${FORMAT_LABELS[movie.format]}, copy ${movie.id})`}
+                  />
                   <div className="min-w-0 flex-1">
                     <Link
                       href={`/library/${movie.id}`}
-                      className="block truncate text-[var(--film-cream)] hover:text-[var(--film-amber)] hover:underline"
+                      className="block truncate text-foreground hover:text-primary hover:underline"
                     >
-                      {movie.title}
+                      {movie.title}{movie.year ? ` (${movie.year})` : ""}
                     </Link>
-                    <p className="mt-1 text-xs text-[var(--film-muted)]">
+                    <p className="mt-1 text-xs text-muted-foreground">
                       {movie.genres.length
                         ? movie.genres.join(" · ")
                         : "No genre yet"}
@@ -328,10 +415,37 @@ export function LibraryWorkspace() {
                         ? ` · ${movie.tags.map((t) => `#${t}`).join(" ")}`
                         : ""}
                     </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {MEDIA_FORMATS.filter((format) => movie.ownership.confirmed[format] > 0)
+                        .map((format) => `${movie.ownership.confirmed[format]} ${FORMAT_LABELS[format]}`)
+                        .join(" · ")}
+                    </p>
+                    {Object.values(movie.ownership.possible).some(Boolean) && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Possible matches · {MEDIA_FORMATS
+                          .filter((format) => movie.ownership.possible[format] > 0)
+                          .map((format) => `${movie.ownership.possible[format]} ${FORMAT_LABELS[format]}`)
+                          .join(" · ")}
+                      </p>
+                    )}
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="ml-7 flex w-full flex-wrap items-center gap-2 sm:ml-0 sm:w-auto">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={saving}
+                      aria-pressed={movie.watched}
+                      aria-label={`Watched ${movie.title}`}
+                      onClick={() => void patchMovie(movie.id, {
+                        watched: !movie.watched,
+                        watchedAt: movie.watched ? null : new Date().toISOString().slice(0, 10),
+                      })}
+                    >
+                      {movie.watched ? "Watched" : "Unwatched"}
+                    </Button>
                     <FormatSelect
+                      disabled={saving}
                       value={movie.format ?? "unknown"}
                       onChange={(format) => void patchMovie(movie.id, { format })}
                       className="w-28"
@@ -341,9 +455,10 @@ export function LibraryWorkspace() {
                       type="button"
                       variant="ghost"
                       size="icon"
+                      disabled={saving}
                       aria-label={`Delete ${movie.title}`}
                       onClick={() => void removeMovie(movie.id)}
-                      className="text-[var(--film-muted)] hover:text-red-300"
+                      className="text-muted-foreground hover:text-destructive"
                     >
                       <Trash2 className="size-4" />
                     </Button>

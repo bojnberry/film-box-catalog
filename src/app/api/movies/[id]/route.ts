@@ -5,7 +5,7 @@ import {
   deleteMovie,
   enrichMovieFromImdb,
   getMovie,
-  updateMovie,
+  patchMovie,
 } from "@/lib/movies";
 
 export const runtime = "nodejs";
@@ -69,6 +69,7 @@ export async function PATCH(
       watchedAt?: unknown;
       tags?: unknown;
       genres?: unknown;
+      confirmationToken?: unknown;
     };
 
     if (body.format !== undefined && !isMediaFormat(body.format)) {
@@ -113,7 +114,7 @@ export async function PATCH(
       );
     }
 
-    const movie = updateMovie(id, {
+    const result = patchMovie(id, {
       format: isMediaFormat(body.format) ? body.format : undefined,
       watched: typeof body.watched === "boolean" ? body.watched : undefined,
       watchedAt:
@@ -122,16 +123,19 @@ export async function PATCH(
           : (body.watchedAt as string | null),
       tags: Array.isArray(body.tags) ? (body.tags as string[]) : undefined,
       genres: Array.isArray(body.genres) ? (body.genres as string[]) : undefined,
-    });
+    }, body.confirmationToken);
 
-    if (!movie) {
+    if (!result) {
       return NextResponse.json(
         { error: "Could not update movie (missing or conflict)." },
         { status: 409 },
       );
     }
 
-    return NextResponse.json({ movie });
+    if (result.confirmation) {
+      return NextResponse.json({ confirmation: result.confirmation }, { status: 409 });
+    }
+    return NextResponse.json({ movie: result.movie });
   } catch (error) {
     console.error("update movie failed", error);
     return NextResponse.json(

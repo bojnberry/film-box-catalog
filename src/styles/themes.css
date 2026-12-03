@@ -1,0 +1,124 @@
+/* Add a palette here and register its name in src/lib/themes.ts. */
+:root,
+:root[data-theme="legacy"] {
+  color-scheme: dark;
+  --background: #100e0c;
+  --card: #1c1814;
+  --foreground: #f3e6d0;
+  --muted-foreground: #b6a58f;
+  --primary: #d4a04a;
+  --primary-foreground: #1a1208;
+  --border: #3b3228;
+  --input: #796855;
+  --secondary: #2a241d;
+  --shell-top: #16120f;
+  --shell-bottom: #0c0a08;
+  --shell-glow: #5a3714;
+  --destructive: #fecaca;
+  --danger-surface: #381b1b;
+  --danger-border: #b96367;
+  --danger-button: #991b1b;
+  --danger-hover: #b91c1c;
+  --danger-foreground: #fff7f5;
+  --warning: #f5cd82;
+  --success: #9ed9ad;
+  --scrim: #000000;
+}
+
+:root[data-theme="midnight-cinema"] {
+  --background: #080d1b;
+  --card: #131e32;
+  --foreground: #ecf2ff;
+  --muted-foreground: #afbfda;
+  --primary: #94b7ff;
+  --primary-foreground: #101b34;
+  --border: #344560;
+  --input: #657c9f;
+  --secondary: #1d2b47;
+  --shell-top: #171f39;
+  --shell-bottom: #050810;
+  --shell-glow: #344f92;
+}
+
+:root[data-theme="vhs-neon"] {
+  --background: #150a23;
+  --card: #241337;
+  --foreground: #fff1fd;
+  --muted-foreground: #d0b7e0;
+  --primary: #63f3e0;
+  --primary-foreground: #081e23;
+  --border: #543761;
+  --input: #9273a5;
+  --secondary: #38214e;
+  --shell-top: #26103e;
+  --shell-bottom: #10061b;
+  --shell-glow: #a12a84;
+}
+
+:root[data-theme="criterion"] {
+  color-scheme: light;
+  --background: #f4f1e9;
+  --card: #fffdf7;
+  --foreground: #25221e;
+  --muted-foreground: #625a50;
+  --primary: #264b63;
+  --primary-foreground: #ffffff;
+  --border: #c9c0b0;
+  --input: #817766;
+  --secondary: #e8e2d6;
+  --shell-top: #f9f6ee;
+  --shell-bottom: #eee8dc;
+  --shell-glow: #bbab91;
+  --destructive: #8b252d;
+  --danger-surface: #fae3e0;
+  --danger-border: #a34c52;
+  --danger-button: #972c35;
+  --danger-hover: #7c222a;
+  --warning: #694300;
+  --success: #215d36;
+}
+
+:root[data-theme="industrial"] {
+  --background: #141718;
+  --card: #23282b;
+  --foreground: #f2f3f0;
+  --muted-foreground: #b9c2c3;
+  --primary: #f8c652;
+  --primary-foreground: #221b0d;
+  --border: #414c51;
+  --input: #788b92;
+  --secondary: #30393c;
+  --shell-top: #21282c;
+  --shell-bottom: #0e1112;
+  --shell-glow: #546c76;
+}
+
+:root[data-theme="technicolor"] {
+  --background: #142226;
+  --card: #203337;
+  --foreground: #fff4db;
+  --muted-foreground: #d3c5a9;
+  --primary: #ffb183;
+  --primary-foreground: #351d19;
+  --border: #4a5c5a;
+  --input: #8c9c8e;
+  --secondary: #2b4344;
+  --shell-top: #242c40;
+  --shell-bottom: #101e21;
+  --shell-glow: #246d66;
+}
+
+:root[data-theme="video-nasty"] {
+  --background: #1d0d11;
+  --card: #2d1820;
+  --foreground: #ffede2;
+  --muted-foreground: #d7b4ad;
+  --primary: #c3e682;
+  --primary-foreground: #1d2310;
+  --border: #563740;
+  --input: #9d7178;
+  --secondary: #40252e;
+  --shell-top: #33131d;
+  --shell-bottom: #10070a;
+  --shell-glow: #96253c;
+}

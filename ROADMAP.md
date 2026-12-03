@@ -1,0 +1,30 @@
+# Movie Box Scanner roadmap
+
+## V2.2 — Intelligent Scan Review
+
+Use the same recognition pipeline for cataloguing and researching acquisitions
+from auctions, Kijiji, eBay, and other marketplaces. Open every scan as read-only
+review with no candidates accepted by default. Compare detections to the
+collection, show ownership counts by format, distinguish unowned titles from
+those owned in the detected or another format, and flag uncertain identities.
+
+Allow individual accept and deny, accept all, deny all, accept only unowned
+titles, and accept only titles missing the detected format. Let users correct
+recognition errors, review an ownership summary, confirm intentional duplicates,
+explicitly save accepted entries, discard, or export comparison results without
+saving.
+
+## V2.3 — Let's Watch Something
+
+Offer a randomized shortlist of three movies by default. Support watched
+status, genre, format, and tag constraints, and runtime constraints when
+reliable runtime metadata becomes available.
+
+## V3 — Collector's Intelligence
+
+Explore distributor recognition (including Criterion, Arrow, and Vinegar
+Syndrome), editions and pressings, limited editions and packaging,
+international releases and region codes, barcode and catalogue recognition,
+out-of-print and potential rarity detection, and resale estimates based on
+reliable comparable sales. Explore collection audits, auction lot analysis,
+and acquisition valuation.

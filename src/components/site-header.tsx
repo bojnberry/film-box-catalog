@@ -1,38 +1,44 @@
 import Link from "next/link";
+import { ThemeSelect } from "./theme-select";
 
 export function SiteHeader({ active }: { active: "scan" | "library" }) {
   return (
     <header className="relative z-10 flex items-center justify-between gap-4 px-5 py-5 sm:px-8">
       <Link href="/" className="group flex flex-col leading-none">
-        <span className="font-[family-name:var(--font-display)] text-2xl tracking-[0.08em] text-[var(--film-cream)] sm:text-3xl">
+        <span className="font-[family-name:var(--font-display)] text-2xl tracking-[0.08em] text-foreground sm:text-3xl">
           Movie Box Scanner
         </span>
-        <span className="mt-1 text-xs tracking-[0.22em] text-[var(--film-amber)]/80 uppercase">
+        <span className="mt-1 text-xs tracking-[0.22em] text-primary uppercase">
           Home shelf archive
         </span>
       </Link>
-      <nav className="flex items-center gap-1 text-sm">
-        <Link
-          href="/"
-          className={`rounded-md px-3 py-2 transition-colors ${
-            active === "scan"
-              ? "bg-[var(--film-amber)]/15 text-[var(--film-cream)]"
-              : "text-[var(--film-muted)] hover:text-[var(--film-cream)]"
-          }`}
-        >
-          Scan
-        </Link>
-        <Link
-          href="/library"
-          className={`rounded-md px-3 py-2 transition-colors ${
-            active === "library"
-              ? "bg-[var(--film-amber)]/15 text-[var(--film-cream)]"
-              : "text-[var(--film-muted)] hover:text-[var(--film-cream)]"
-          }`}
-        >
-          Library
-        </Link>
-      </nav>
+      <div className="flex min-w-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
+        <nav className="flex items-center gap-1 text-sm">
+          <Link
+            href="/"
+            aria-current={active === "scan" ? "page" : undefined}
+            className={`rounded-md px-3 py-2 transition-colors ${
+              active === "scan"
+                ? "bg-selected-surface text-foreground"
+                : "text-muted-foreground hover:bg-hover-surface hover:text-foreground"
+            }`}
+          >
+            Scan
+          </Link>
+          <Link
+            href="/library"
+            aria-current={active === "library" ? "page" : undefined}
+            className={`rounded-md px-3 py-2 transition-colors ${
+              active === "library"
+                ? "bg-selected-surface text-foreground"
+                : "text-muted-foreground hover:bg-hover-surface hover:text-foreground"
+            }`}
+          >
+            Library
+          </Link>
+        </nav>
+        <ThemeSelect />
+      </div>
     </header>
   );
 }

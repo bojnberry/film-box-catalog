@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
+import { isSortField } from "@/lib/library-options";
 import { requireViewer } from "@/lib/auth";
 import { isMediaFormat, parseMediaFormat, type MediaFormat } from "@/lib/format";
 import {
   addMovies,
-  enrichMoviesFromImdb,
-  getMovie,
   listMovies,
   type MovieInput,
 } from "@/lib/movies";
@@ -28,7 +27,16 @@ export async function GET(request: Request) {
     const watched =
       watchedParam === "true" ? true : watchedParam === "false" ? false : undefined;
 
-    const movies = listMovies({ query: q, format, genre, tag, watched });
+    const sort = searchParams.get("sort");
+    const direction = searchParams.get("direction");
+    const ownership = searchParams.get("ownership");
+    const movies = listMovies({
+      query: q, format, genre, tag, watched,
+      sort: isSortField(sort) ? sort : undefined,
+      direction: direction === "desc" ? "desc" : "asc",
+      ownership: ownership === "same-format" || ownership === "multiple-formats"
+        ? ownership : undefined,
+    });
     return NextResponse.json({ movies });
   } catch (error) {
     console.error("list movies failed", error);
@@ -76,6 +84,7 @@ export async function POST(request: Request) {
       titles?: unknown;
       movies?: unknown;
       source?: unknown;
+      confirmationToken?: unknown;
     };
 
     const inputs = parseMovieInputs(body);
@@ -90,15 +99,13 @@ export async function POST(request: Request) {
     }
 
     const source = body.source === "manual" ? "manual" : "scan";
-    const { inserted, skipped } = addMovies(inputs, source);
-
-    // Best-effort IMDb/genre enrichment (needs OMDB_API_KEY)
-    await enrichMoviesFromImdb(inserted.map((m) => m.id));
-
+    const result = await addMovies(inputs, source, body.confirmationToken);
+    if (result.confirmation) {
+      return NextResponse.json({ confirmation: result.confirmation }, { status: 409 });
+    }
+    const { inserted, skipped } = result;
     return NextResponse.json({
-      inserted: inserted
-        .map((row) => getMovie(row.id))
-        .filter((m): m is NonNullable<typeof m> => Boolean(m)),
+      inserted,
       skipped,
       insertedCount: inserted.length,
       skippedCount: skipped.length,

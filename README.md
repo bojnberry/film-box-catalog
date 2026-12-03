@@ -15,7 +15,8 @@ Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles, confirm them
 - Upload a shelf photo (JPEG, PNG, WebP, GIF)
 - Grok, Ollama, or Tesseract extracts candidate titles + media format
 - Review, edit, or remove reads before saving
-- Searchable SQLite library with format / genre / tag filters
+- Searchable SQLite library with format, genre, tag, and ownership filters
+- Persistent sorting, independent row selection, and bulk edits
 - Per-movie page: IMDb link, genres, watched + date, tags
 - Optional OMDb enrichment for IMDb links and genres
 
@@ -69,7 +70,25 @@ Do nothing extra. Expect more cleanup on the confirm screen.
 - `npm run dev` — development server on port **3456**
 - `npm run build` — production build
 - `npm start` — production server on port **3456**
+- `npm test` — Node tests using isolated SQLite databases
+- `npm run lint` — ESLint
 
 ## Data
 
-Movies are stored in SQLite (`data/movies.db` by default). That folder is gitignored. Duplicate titles are skipped using a normalized title key.
+Movies are stored in SQLite (`data/movies.db` by default). That folder is gitignored. Each entry represents a physical copy. Same-format additions and moves can
+be confirmed from the ownership warning. The same-format filter includes
+possible matches and shows their counts separately. The multiple-format
+filter counts confirmed matches in known formats. See [AGENTS.md](AGENTS.md) for the
+WAL-safe backup and restore procedure and isolated development setup.
+
+## Themes
+
+Use the colour theme selector in the header to switch palettes. Legacy is the
+default. The browser remembers your preference, and the page applies it before
+the first paint.
+
+To add a palette, define its semantic colours in
+[src/styles/themes.css](src/styles/themes.css) and register its ID and display
+name in [src/lib/themes.ts](src/lib/themes.ts). Components use the shared
+Tailwind colour utilities. Run `npm test` to check the new palette's contrast
+and startup behaviour.

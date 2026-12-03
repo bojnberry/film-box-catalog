@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, Loader2, Trash2 } from "lucide-react";
+import { useOperationConfirmation } from "@/components/operation-confirmation";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { confirmedRequest } from "@/lib/confirmed-request";
 import { FORMAT_LABELS, type MediaFormat } from "@/lib/format";
 
 type MovieDetail = {
@@ -42,6 +44,7 @@ function formatDisplayDate(value: string | number | Date | null | undefined) {
 }
 
 export function MovieDetailView({ movieId }: { movieId: number }) {
+  const { confirm, dialog } = useOperationConfirmation();
   const [movie, setMovie] = useState<MovieDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -75,13 +78,10 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch(`/api/movies/${movieId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = (await res.json()) as { movie?: MovieDetail; error?: string };
-      if (!res.ok) throw new Error(data.error || "Could not save.");
+      const data = await confirmedRequest<{ movie: MovieDetail }>(
+        `/api/movies/${movieId}`, "PATCH", body, confirm,
+      );
+      if (!data) return;
       if (data.movie) {
         setMovie(data.movie);
         setWatchedDate(toDateInputValue(data.movie.watchedAt));
@@ -124,8 +124,8 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
 
   if (loading) {
     return (
-      <div className="mx-auto flex w-full max-w-3xl items-center gap-2 px-5 py-16 text-[var(--film-muted)] sm:px-8">
-        <Loader2 className="size-4 animate-spin text-[var(--film-amber)]" />
+      <div className="mx-auto flex w-full max-w-3xl items-center gap-2 px-5 py-16 text-muted-foreground sm:px-8">
+        <Loader2 className="size-4 animate-spin text-primary" />
         Loading movie…
       </div>
     );
@@ -134,8 +134,8 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
   if (!movie) {
     return (
       <div className="mx-auto w-full max-w-3xl px-5 py-16 sm:px-8">
-        <p className="text-red-200">{error ?? "Movie not found."}</p>
-        <Link href="/library" className="mt-4 inline-block text-[var(--film-amber)] underline">
+        <p className="text-destructive">{error ?? "Movie not found."}</p>
+        <Link href="/library" className="mt-4 inline-block text-primary underline">
           Back to library
         </Link>
       </div>
@@ -144,18 +144,19 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-5 pb-16 sm:px-8">
+      {dialog}
       <div className="animate-fade-up">
         <Link
           href="/library"
-          className="inline-flex items-center gap-2 text-sm text-[var(--film-muted)] hover:text-[var(--film-cream)]"
+          className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="size-4" />
           Library
         </Link>
-        <h1 className="mt-4 font-[family-name:var(--font-display)] text-4xl tracking-[0.06em] text-[var(--film-cream)] sm:text-5xl">
+        <h1 className="mt-4 font-[family-name:var(--font-display)] text-4xl tracking-[0.06em] text-foreground sm:text-5xl">
           {movie.title}
         </h1>
-        <p className="mt-2 text-sm text-[var(--film-muted)]">
+        <p className="mt-2 text-sm text-muted-foreground">
           {movie.year ? `${movie.year} · ` : ""}
           {FORMAT_LABELS[movie.format]} · added {formatDisplayDate(movie.createdAt)}
         </p>
@@ -164,16 +165,16 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
       {error ? (
         <p
           role="alert"
-          className="rounded-lg border border-red-500/30 bg-red-950/40 px-4 py-3 text-sm text-red-200"
+          className="rounded-lg border border-danger-border bg-danger-surface px-4 py-3 text-sm text-destructive"
         >
           {error}
         </p>
       ) : null}
 
-      <section className="animate-fade-up-delay space-y-6 rounded-2xl border border-[var(--film-line)] bg-[var(--film-panel)]/70 p-5 sm:p-6">
+      <section className="animate-fade-up-delay space-y-6 rounded-2xl border border-border bg-card/70 p-5 sm:p-6">
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-2 text-sm">
-            <span className="text-[var(--film-muted)]">Format</span>
+            <span className="text-muted-foreground">Format</span>
             <FormatSelect
               value={movie.format}
               onChange={(format) => void patch({ format })}
@@ -183,19 +184,19 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
           </label>
 
           <div className="space-y-2 text-sm">
-            <span className="text-[var(--film-muted)]">IMDb</span>
+            <span className="text-muted-foreground">IMDb</span>
             {movie.imdbUrl ? (
               <a
                 href={movie.imdbUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="flex h-10 items-center gap-2 rounded-lg border border-[var(--film-line)] px-3 text-[var(--film-cream)] hover:border-[var(--film-amber)]"
+                className="flex h-10 items-center gap-2 rounded-lg border border-border px-3 text-foreground hover:border-primary"
               >
                 {movie.imdbId}
-                <ExternalLink className="size-3.5 text-[var(--film-amber)]" />
+                <ExternalLink className="size-3.5 text-primary" />
               </a>
             ) : (
-              <p className="flex h-10 items-center rounded-lg border border-dashed border-[var(--film-line)] px-3 text-[var(--film-muted)]">
+              <p className="flex h-10 items-center rounded-lg border border-dashed border-border px-3 text-muted-foreground">
                 No IMDb match yet
                 {!movie.imdbId ? " (set OMDB_API_KEY to auto-link)" : ""}
               </p>
@@ -204,27 +205,27 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
         </div>
 
         <div className="space-y-2 text-sm">
-          <span className="text-[var(--film-muted)]">Genres</span>
+          <span className="text-muted-foreground">Genres</span>
           {movie.genres.length ? (
             <div className="flex flex-wrap gap-2">
               {movie.genres.map((genre) => (
                 <span
                   key={genre}
-                  className="rounded-md border border-[var(--film-line)] bg-black/20 px-2.5 py-1 text-[var(--film-cream)]"
+                  className="rounded-md border border-border bg-background/70 px-2.5 py-1 text-foreground"
                 >
                   {genre}
                 </span>
               ))}
             </div>
           ) : (
-            <p className="text-[var(--film-muted)]">
+            <p className="text-muted-foreground">
               No genres yet. Add an OMDb API key to pull them from IMDb.
             </p>
           )}
         </div>
 
-        <div className="space-y-3 rounded-xl border border-[var(--film-line)] p-4">
-          <label className="flex items-center gap-3 text-[var(--film-cream)]">
+        <div className="space-y-3 rounded-xl border border-border p-4">
+          <label className="flex items-center gap-3 text-foreground">
             <input
               type="checkbox"
               checked={movie.watched}
@@ -237,12 +238,12 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
                     : null,
                 })
               }
-              className="size-4 accent-[var(--film-amber)]"
+              className="size-4 accent-primary"
             />
             Watched
           </label>
           <label className="block space-y-2 text-sm">
-            <span className="text-[var(--film-muted)]">Watched date (optional)</span>
+            <span className="text-muted-foreground">Watched date (optional)</span>
             <Input
               type="date"
               value={watchedDate}
@@ -255,27 +256,27 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
                   watchedAt: watchedDate || null,
                 });
               }}
-              className="h-10 border-[var(--film-line)] bg-[var(--film-ink)] text-[var(--film-cream)]"
+              className="h-10 border-input bg-background text-foreground"
             />
           </label>
         </div>
 
         <div className="space-y-3">
-          <span className="text-sm text-[var(--film-muted)]">Tags</span>
+          <span className="text-sm text-muted-foreground">Tags</span>
           <div className="flex flex-wrap gap-2">
             {movie.tags.map((tag) => (
               <button
                 key={tag}
                 type="button"
                 onClick={() => removeTag(tag)}
-                className="rounded-md border border-[var(--film-amber)]/30 bg-[var(--film-amber)]/10 px-2.5 py-1 text-sm text-[var(--film-cream)] hover:border-red-400/50"
+                className="rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1 text-sm text-foreground hover:border-danger-border"
                 title="Remove tag"
               >
                 {tag} ×
               </button>
             ))}
             {!movie.tags.length ? (
-              <span className="text-sm text-[var(--film-muted)]">No tags yet</span>
+              <span className="text-sm text-muted-foreground">No tags yet</span>
             ) : null}
           </div>
           <form
@@ -289,31 +290,31 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
               value={tagDraft}
               onChange={(e) => setTagDraft(e.target.value)}
               placeholder="Add a tag"
-              className="h-10 border-[var(--film-line)] bg-[var(--film-ink)] text-[var(--film-cream)] placeholder:text-[var(--film-muted)]/60"
+              className="h-10 border-input bg-background text-foreground placeholder:text-muted-foreground"
             />
             <Button
               type="submit"
               disabled={saving || !tagDraft.trim()}
-              className="bg-[var(--film-amber)] text-[#1a1208] hover:bg-[var(--film-amber)]/90"
+              className="bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               Add tag
             </Button>
           </form>
         </div>
 
-        <div className="flex flex-wrap gap-2 border-t border-[var(--film-line)] pt-4">
+        <div className="flex flex-wrap gap-2 border-t border-border pt-4">
           <Button
             type="button"
             variant="outline"
             onClick={() => void removeMovie()}
             disabled={saving}
-            className="border-red-500/40 bg-transparent text-red-200 hover:bg-red-950/40"
+            className="border-danger-border bg-transparent text-destructive hover:bg-danger-surface"
           >
             <Trash2 className="size-4" />
             Delete
           </Button>
           {saving ? (
-            <span className="inline-flex items-center gap-2 text-sm text-[var(--film-muted)]">
+            <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
               Saving…
             </span>
