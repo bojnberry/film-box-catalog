@@ -196,6 +196,13 @@ export function LibraryWorkspace() {
           Search and filter by format, genre, or tag. Open a title for IMDb,
           watched status, and more.
         </p>
+        <a
+          href="/api/movies/export"
+          download
+          className="mt-4 inline-flex min-h-9 items-center rounded-lg border border-input bg-card px-3 text-sm font-medium text-foreground hover:bg-hover-surface"
+        >
+          Export library as CSV
+        </a>
       </section>
 
       <section className="animate-fade-up-delay space-y-4">

@@ -1,5 +1,10 @@
 # Movie Box Scanner roadmap
 
+## V2.1 follow-up — Library CSV export
+
+Download the complete saved collection from the Library, with one row per
+physical copy. Scan comparison export is planned with V2.2.
+
 ## V2.2 — Intelligent Scan Review
 
 Use the same recognition pipeline for cataloguing and researching acquisitions
