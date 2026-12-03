@@ -20,6 +20,8 @@ Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles, confirm them
 - Per-movie page: IMDb link, genres, watched + date, tags
 - Optional OMDb enrichment for IMDb links and genres
 
+- Watch shortlist with three randomized picks and filters for watched status, format, genre, and tag
+
 ## Setup
 
 ```bash
