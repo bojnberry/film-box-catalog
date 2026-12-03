@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ThemeSelect } from "./theme-select";
 
-export function SiteHeader({ active }: { active: "scan" | "library" }) {
+export function SiteHeader({ active }: { active: "scan" | "library" | "watch" }) {
   return (
     <header className="relative z-10 flex items-center justify-between gap-4 px-5 py-5 sm:px-8">
       <Link href="/" className="group flex flex-col leading-none">
@@ -13,7 +13,7 @@ export function SiteHeader({ active }: { active: "scan" | "library" }) {
         </span>
       </Link>
       <div className="flex min-w-0 flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
-        <nav className="flex items-center gap-1 text-sm">
+        <nav className="flex flex-wrap items-center justify-end gap-1 text-sm">
           <Link
             href="/"
             aria-current={active === "scan" ? "page" : undefined}
@@ -35,6 +35,17 @@ export function SiteHeader({ active }: { active: "scan" | "library" }) {
             }`}
           >
             Library
+          </Link>
+          <Link
+            href="/watch"
+            aria-current={active === "watch" ? "page" : undefined}
+            className={`rounded-md px-3 py-2 transition-colors ${
+              active === "watch"
+                ? "bg-selected-surface text-foreground"
+                : "text-muted-foreground hover:bg-hover-surface hover:text-foreground"
+            }`}
+          >
+            Watch
           </Link>
         </nav>
         <ThemeSelect />
