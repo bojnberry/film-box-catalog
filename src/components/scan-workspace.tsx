@@ -1,14 +1,24 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
-import { Film, Loader2, Trash2, Upload } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { Loader2, Trash2, Upload } from "lucide-react";
 import { useOperationConfirmation } from "@/components/operation-confirmation";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { confirmedRequest } from "@/lib/confirmed-request";
-import type { MediaFormat } from "@/lib/format";
+import { FORMAT_LABELS, MEDIA_FORMATS, type MediaFormat } from "@/lib/format";
+import { REVIEW_LABELS, scanReviewCsv, type ScanComparison } from "@/lib/scan-review";
+import type { FormatCounts } from "@/lib/ownership";
 import type { ScannedTitle } from "@/lib/scan-types";
+
+type ReviewEntry = ScannedTitle & { id: number; accepted: boolean };
+
+function formatCounts(counts: FormatCounts) {
+  return MEDIA_FORMATS.filter((format) => counts[format] > 0)
+    .map((format) => `${counts[format]} ${FORMAT_LABELS[format]}`).join(" · ");
+}
 
 type ScanState = "idle" | "scanning" | "review" | "saving" | "saved";
 
@@ -16,7 +26,7 @@ export function ScanWorkspace() {
   const { confirm, dialog } = useOperationConfirmation();
   const inputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [entries, setEntries] = useState<ScannedTitle[]>([]);
+  const [entries, setEntries] = useState<ReviewEntry[]>([]);
   const [state, setState] = useState<ScanState>("idle");
   const [error, setError] = useState<string | null>(null);
   const [engine, setEngine] = useState<"grok" | "ollama" | "tesseract" | null>(
@@ -24,9 +34,72 @@ export function ScanWorkspace() {
   );
   const [warning, setWarning] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
-  const [, startTransition] = useTransition();
+  const nextId = useRef(0);
+  const busy = useRef(false);
+  const comparisonKey = JSON.stringify(entries.map(({ id, title, format }) => ({ id, title, format })));
+  const [review, setReview] = useState<{ key: string; comparisons?: ScanComparison[]; error?: string }>();
+  const comparisons = review?.key === comparisonKey ? review.comparisons : undefined;
+  const comparisonError = review?.key === comparisonKey ? review.error : undefined;
+  const editable = state === "review";
+  const acceptedCount = entries.filter((entry) => entry.accepted && entry.title.trim()).length;
+  const canCompare = state === "review" || state === "saving" || state === "saved";
+
+  useEffect(() => {
+    if (!canCompare || comparisonKey === "[]") return;
+    const controller = new AbortController();
+    const timeout = setTimeout(async () => {
+      try {
+        const response = await fetch("/api/scan/review", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: comparisonKey,
+          signal: controller.signal,
+        });
+        const data = await response.json() as { comparisons?: ScanComparison[]; error?: string };
+        if (!response.ok) throw new Error(data.error || "Could not compare ownership.");
+        if (!controller.signal.aborted) setReview({ key: comparisonKey, comparisons: data.comparisons });
+      } catch (cause) {
+        if (!controller.signal.aborted) setReview({
+          key: comparisonKey,
+          error: cause instanceof Error ? cause.message : "Could not compare ownership.",
+        });
+      }
+    }, 250);
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [canCompare, comparisonKey]);
+
+  function newEntry(entry: ScannedTitle): ReviewEntry {
+    return { ...entry, id: nextId.current++, accepted: false };
+  }
+
+  function acceptEntries(predicate: (entry: ReviewEntry, index: number) => boolean) {
+    setEntries((previous) => previous.map((entry, index) => ({
+      ...entry, accepted: Boolean(entry.title.trim()) && predicate(entry, index),
+    })));
+  }
+
+  function exportReview() {
+    if (!comparisons) return;
+    const csv = scanReviewCsv(entries.map((entry, index) => ({
+      ...entry, comparison: comparisons[index],
+    })).filter(({ title }) => title.trim()));
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "movie-box-scan-review.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   function resetReview() {
+    if (busy.current) return;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+    if (inputRef.current) inputRef.current.value = "";
+    setError(null);
     setEntries([]);
     setState("idle");
     setEngine(null);
@@ -35,7 +108,8 @@ export function ScanWorkspace() {
   }
 
   async function handleFile(file: File | undefined) {
-    if (!file) return;
+    if (!file || busy.current) return;
+    busy.current = true;
     setError(null);
     setSaveMessage(null);
     setEngine(null);
@@ -63,7 +137,7 @@ export function ScanWorkspace() {
 
       const next = data.titles ?? [];
       setEntries(
-        next.length ? next : [{ title: "", format: "unknown" as MediaFormat }],
+        (next.length ? next : [{ title: "", format: "unknown" as const }]).map(newEntry),
       );
       setEngine(data.engine ?? "tesseract");
       setWarning(data.warning ?? null);
@@ -71,18 +145,20 @@ export function ScanWorkspace() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Scan failed.");
       setState("idle");
+    } finally {
+      busy.current = false;
     }
   }
 
   function updateTitle(index: number, value: string) {
     setEntries((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, title: value } : row)),
+      prev.map((row, i) => (i === index ? { ...row, title: value, accepted: false } : row)),
     );
   }
 
   function updateFormat(index: number, format: MediaFormat) {
     setEntries((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, format } : row)),
+      prev.map((row, i) => (i === index ? { ...row, format, accepted: row.format === format && row.accepted } : row)),
     );
   }
 
@@ -91,15 +167,18 @@ export function ScanWorkspace() {
   }
 
   function addBlankEntry() {
-    setEntries((prev) => [...prev, { title: "", format: "unknown" }]);
+    const entry = newEntry({ title: "", format: "unknown" });
+    setEntries((prev) => [...prev, entry]);
   }
 
   function setAllFormats(format: MediaFormat) {
-    setEntries((prev) => prev.map((row) => ({ ...row, format })));
+    setEntries((prev) => prev.map((row) => ({ ...row, format, accepted: row.format === format && row.accepted })));
   }
 
   async function saveTitles() {
+    if (busy.current || state !== "review") return;
     const cleaned = entries
+      .filter((row) => row.accepted)
       .map((row) => ({ title: row.title.trim(), format: row.format }))
       .filter((row) => row.title);
     if (!cleaned.length) {
@@ -108,6 +187,7 @@ export function ScanWorkspace() {
     }
 
     setError(null);
+    busy.current = true;
     setState("saving");
 
     try {
@@ -124,10 +204,11 @@ export function ScanWorkspace() {
         (skippedCount ? `, skipped ${skippedCount} invalid entries.` : "."),
       );
       setState("saved");
-      startTransition(() => undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed.");
       setState("review");
+    } finally {
+      busy.current = false;
     }
   }
 
@@ -140,7 +221,7 @@ export function ScanWorkspace() {
         </h1>
         <p className="mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
           Drop a photo of movie boxes or spines. Prefers Grok Vision (xAI API),
-          then local Ollama if running, otherwise Tesseract. Confirm titles and
+          then local Ollama if running, otherwise Tesseract. Review scan and
           mark DVD / Blu-ray / VHS, then save.
         </p>
       </section>
@@ -215,10 +296,10 @@ export function ScanWorkspace() {
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-[family-name:var(--font-display)] text-2xl tracking-[0.08em] text-foreground">
-                Confirm titles
+                Review scan
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Edit titles, set DVD / Blu-ray / VHS, then add to your library.
+                Check ownership, correct titles or formats, and accept the copies you want to save.
               </p>
             </div>
             <span className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs text-primary">
@@ -264,44 +345,102 @@ export function ScanWorkspace() {
             </Button>
           </div>
 
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" disabled={!editable || !entries.length} onClick={() => acceptEntries(() => true)}>
+              Accept all
+            </Button>
+            <Button type="button" variant="outline" disabled={!editable || !acceptedCount} onClick={() => acceptEntries(() => false)}>
+              Deny all
+            </Button>
+            <Button type="button" variant="outline" disabled={!editable || !comparisons}
+              onClick={() => acceptEntries((_, index) => comparisons?.[index]?.canAcceptUnowned === true)}>
+              Accept only unowned
+            </Button>
+            <Button type="button" variant="outline" disabled={!editable || !comparisons}
+              onClick={() => acceptEntries((_, index) => comparisons?.[index]?.canAcceptMissingFormat === true)}>
+              Accept only missing formats
+            </Button>
+          </div>
+          <p role="status" className="text-sm text-muted-foreground">
+            {acceptedCount} accepted of {entries.filter((entry) => entry.title.trim()).length}
+            {comparisonError ? ` · ${comparisonError}` : !comparisons && entries.length ? " · Comparing ownership…" : ""}
+          </p>
+          {comparisons && (
+            <ul aria-label="Ownership summary" className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+              {Object.entries(REVIEW_LABELS).map(([status, label]) => {
+                const count = comparisons.filter((entry) => entry.status === status).length;
+                return count > 0 && status !== "incomplete" ? <li key={status}>{label} · {count}</li> : null;
+              })}
+            </ul>
+          )}
+
           <ul className="space-y-2">
-            {entries.map((entry, index) => (
-              <li
-                key={index}
-                className="flex flex-col gap-2 sm:flex-row sm:items-center"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <Film className="size-4 shrink-0 text-primary" />
-                  <Input
-                    value={entry.title}
-                    onChange={(e) => updateTitle(index, e.target.value)}
-                    placeholder="Movie title"
-                    className="h-10 border-input bg-card text-foreground placeholder:text-muted-foreground"
-                    disabled={state === "saving" || state === "saved"}
-                  />
-                </div>
-                <div className="flex items-center gap-2 sm:w-auto">
-                  <FormatSelect
-                    value={entry.format}
-                    onChange={(format) => updateFormat(index, format)}
-                    disabled={state === "saving" || state === "saved"}
-                    className="w-full sm:w-32"
-                    aria-label={`Format for ${entry.title || "title"}`}
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Remove title"
-                    onClick={() => removeEntry(index)}
-                    disabled={state === "saving" || state === "saved"}
-                    className="text-muted-foreground hover:text-destructive"
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
-                </div>
-              </li>
-            ))}
+            {entries.map((entry, index) => {
+              const comparison = comparisons?.[index];
+              const owned = comparison && formatCounts(comparison.confirmed);
+              const possible = comparison && formatCounts(comparison.possible);
+              return (
+                <li
+                  key={entry.id}
+                  className={`space-y-2 rounded-lg border border-border p-3 ${entry.accepted ? "bg-selected-surface" : "bg-card/70"}`}
+                >
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="size-4 shrink-0 accent-primary"
+                        aria-label={`Accept ${entry.title || "candidate"} (row ${index + 1})`}
+                        checked={entry.accepted}
+                        disabled={!editable || !entry.title.trim()}
+                        onChange={(event) => {
+                          const accepted = event.target.checked;
+                          setEntries((previous) => previous.map((row) =>
+                            row.id === entry.id ? { ...row, accepted } : row,
+                          ));
+                        }}
+                      />
+                      <Input
+                        aria-label={`Movie title (row ${index + 1})`}
+                        value={entry.title}
+                        onChange={(e) => updateTitle(index, e.target.value)}
+                        placeholder="Movie title"
+                        className="h-10 border-input bg-card text-foreground placeholder:text-muted-foreground"
+                        disabled={state === "saving" || state === "saved"}
+                      />
+                    </div>
+                    <div className="flex items-center gap-2 sm:w-auto">
+                      <FormatSelect
+                        value={entry.format}
+                        onChange={(format) => updateFormat(index, format)}
+                        disabled={state === "saving" || state === "saved"}
+                        className="w-full sm:w-32"
+                        aria-label={`Format for ${entry.title || "title"}`}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Remove title"
+                        onClick={() => removeEntry(index)}
+                        disabled={state === "saving" || state === "saved"}
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                  {comparison && comparison.status !== "incomplete" && (
+                    <p className="text-sm text-muted-foreground">
+                      <strong className={comparison.status === "possible" || comparison.status === "unknown" ? "text-warning" : "text-foreground"}>
+                        {REVIEW_LABELS[comparison.status]}
+                      </strong>
+                      {owned && ` · Owned: ${owned}`}
+                      {possible && ` · Possible: ${possible}`}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
           </ul>
 
           <div className="flex flex-wrap gap-2">
@@ -317,7 +456,7 @@ export function ScanWorkspace() {
             <Button
               type="button"
               onClick={() => void saveTitles()}
-              disabled={state === "saving" || state === "saved"}
+              disabled={!editable || !acceptedCount}
               className="bg-primary text-primary-foreground hover:bg-primary-hover"
             >
               {state === "saving" ? (
@@ -326,25 +465,29 @@ export function ScanWorkspace() {
                   Saving…
                 </>
               ) : (
-                "Add to library"
+                "Save accepted copies"
               )}
+            </Button>
+            <Button type="button" variant="outline" onClick={exportReview} disabled={!editable || !comparisons || !entries.some((entry) => entry.title.trim())}>
+              Export comparison CSV
             </Button>
             <Button
               type="button"
               variant="ghost"
+              disabled={state === "saving"}
               onClick={resetReview}
               className="text-muted-foreground hover:text-foreground"
             >
-              Start over
+              {state === "saved" ? "Start over" : "Discard scan"}
             </Button>
           </div>
 
           {saveMessage ? (
             <p className="rounded-lg border border-success bg-success-surface px-4 py-3 text-sm text-success">
               {saveMessage}{" "}
-              <a href="/library" className="underline underline-offset-2">
+              <Link href="/library" className="underline underline-offset-2">
                 Open library
-              </a>
+              </Link>
             </p>
           ) : null}
         </section>

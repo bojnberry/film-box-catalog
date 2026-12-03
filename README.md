@@ -14,7 +14,7 @@ Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles, confirm them
 
 - Upload a shelf photo (JPEG, PNG, WebP, GIF)
 - Grok, Ollama, or Tesseract extracts candidate titles + media format
-- Review, edit, or remove reads before saving
+- Review detected titles against the library, accept specific copies, or export the comparison as CSV
 - Searchable SQLite library with format, genre, tag, and ownership filters
 - Persistent sorting, independent row selection, and bulk edits
 - Per-movie page: IMDb link, genres, watched + date, tags
