@@ -94,9 +94,13 @@ function migrate(sqlite: InstanceType<typeof Database>) {
   `);
 }
 
+// A Next.js hot reload can retain the old connection across schema upgrades.
+const schemaRevision = 1;
+
 const globalForDb = globalThis as unknown as {
   __movieBoxDatabase?: {
     path: string;
+    schemaRevision: number;
     sqlite: InstanceType<typeof Database>;
     db: ReturnType<typeof drizzle<typeof schema>>;
   };
@@ -105,7 +109,7 @@ const globalForDb = globalThis as unknown as {
 export function getDb() {
   const dbPath = resolveDbPath();
   const cached = globalForDb.__movieBoxDatabase;
-  if (cached?.path === dbPath) return cached.db;
+  if (cached?.path === dbPath && cached.schemaRevision === schemaRevision) return cached.db;
 
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const sqlite = new Database(dbPath);
@@ -115,7 +119,7 @@ export function getDb() {
     sqlite.transaction(() => migrate(sqlite)).immediate();
     const db = drizzle(sqlite, { schema });
     cached?.sqlite.close();
-    globalForDb.__movieBoxDatabase = { path: dbPath, sqlite, db };
+    globalForDb.__movieBoxDatabase = { path: dbPath, schemaRevision, sqlite, db };
     return db;
   } catch (error) {
     sqlite.close();
