@@ -31,10 +31,7 @@ Copy and title rules:
 - Prefer the main theatrical title (not studio names, ratings, barcodes, or the words DVD/Blu-ray/VHS themselves).
 - If there are no distinguishable cases or tapes, return {"shelfFormat":"unknown","visibleCopies":0,"titles":[]}.`;
 
-const CASE_COUNT_PROMPT = `Audit the movie cases or tapes visible in this photo.
-First count physical cases from their edges and seams, including thin cases and duplicate films. Ignore gaps and dividers.
-Then list one title per case in physical shelf order, top shelf first and left to right. Inspect partial lettering and artwork for a best guess on hard-to-read cases. Use an empty title if there is no credible guess. Never move the case into a different position.
-Return only JSON: {"visibleCopies": <integer or null>, "titles": [{"title": "Movie Name", "format": "dvd"}]}.`;
+export const VISION_REQUEST_TIMEOUT_MS = 45_000;
 
 function addUnidentifiedCopies(titles: ScannedTitle[], count: unknown): ScannedTitle[] {
   if (typeof count !== "number" || !Number.isInteger(count) || count <= titles.length || count > 250) {
@@ -44,64 +41,6 @@ function addUnidentifiedCopies(titles: ScannedTitle[], count: unknown): ScannedT
     ...titles,
     ...Array.from({ length: count - titles.length }, (): ScannedTitle => ({ title: "", format: "unknown", needsReview: true })),
   ];
-}
-
-function reconcileAudit(titles: ScannedTitle[], audit: ScannedTitle[]): ScannedTitle[] {
-  // Use exact title matches as anchors. Both directions must agree so a
-  // repeated title cannot silently shift an uncertain row to the wrong spine.
-  const anchors = titles.flatMap((row, index) => row.title ? [{ row, index }] : []);
-  if (!anchors.length) {
-    return audit.length >= titles.length ? audit.map((row) => ({ ...row, needsReview: true })) : titles;
-  }
-  const keys = audit.map((row) => normalizeTitle(row.title.replaceAll("’", "'")));
-  const positions: number[] = [];
-  let previous = -1;
-  for (const { row } of anchors) {
-    previous = keys.indexOf(normalizeTitle(row.title.replaceAll("’", "'")), previous + 1);
-    if (previous < 0) return titles;
-    positions.push(previous);
-  }
-  let next = keys.length;
-  for (let i = anchors.length - 1; i >= 0; i--) {
-    if (next === 0) return titles;
-    next = keys.lastIndexOf(normalizeTitle(anchors[i].row.title.replaceAll("’", "'")), next - 1);
-    if (next !== positions[i]) return titles;
-  }
-  let previousTitle = -1;
-  let previousAudit = -1;
-  const merged: ScannedTitle[] = [];
-  for (let i = 0; i <= anchors.length; i++) {
-    const primaryIndex = anchors[i]?.index ?? titles.length;
-    const auditIndex = positions[i] ?? audit.length;
-    if (auditIndex - previousAudit < primaryIndex - previousTitle) return titles;
-    for (const row of audit.slice(previousAudit + 1, auditIndex)) {
-      merged.push({ ...row, needsReview: true });
-    }
-    if (anchors[i]) merged.push(anchors[i].row);
-    previousTitle = primaryIndex;
-    previousAudit = auditIndex;
-  }
-  return merged;
-}
-
-export async function scanWithCaseCount(
-  request: (prompt: string, timeoutMs?: number) => Promise<string>,
-): Promise<ScannedTitle[]> {
-  const [recognized, audit] = await Promise.all([
-    request(SCAN_PROMPT),
-    request(CASE_COUNT_PROMPT, 30_000).then((content) => {
-      const json = content.match(/\{[\s\S]*\}/)?.[0];
-      return json ? JSON.parse(json) as { visibleCopies?: unknown; titles?: unknown } : null;
-    }).catch(() => null),
-  ]);
-  const titles = parseTitles(recognized);
-  const auditRows = Array.isArray(audit?.titles) ? parseRows(audit.titles) : [];
-  const count = audit?.visibleCopies;
-  const verifiedOrder = auditRows.length === count && auditRows.length <= 250;
-  const merged = verifiedOrder && auditRows.length >= titles.length
-    ? reconcileAudit(parseTitles(recognized, false), auditRows)
-    : titles;
-  return addUnidentifiedCopies(merged.length >= titles.length ? merged : titles, count);
 }
 
 function parseTitleItem(item: unknown): ScannedTitle | null {
@@ -126,7 +65,7 @@ function parseRows(items: unknown[]): ScannedTitle[] {
   return items.map(parseTitleItem).filter((row): row is ScannedTitle => row !== null);
 }
 
-export function parseTitles(content: string, includeCountShortfall = true): ScannedTitle[] {
+export function parseTitles(content: string): ScannedTitle[] {
   const trimmed = content.trim();
 
   // Prefer object wrapper with shelfFormat
@@ -146,8 +85,7 @@ export function parseTitles(content: string, includeCountShortfall = true): Scan
           : null;
       if (list) {
         const shelfFormat = parseMediaFormat(parsed.shelfFormat);
-        const rows = parseRows(list);
-        const titles = includeCountShortfall ? addUnidentifiedCopies(rows, parsed.visibleCopies) : rows;
+        const titles = addUnidentifiedCopies(parseRows(list), parsed.visibleCopies);
         return applyFormatHints(titles, {
           shelfFormat: shelfFormat === "unknown" ? null : shelfFormat,
           rawText: trimmed,
@@ -228,7 +166,8 @@ export async function extractTitlesWithGrok(params: {
   const client = new OpenAI({
     apiKey,
     baseURL: "https://api.x.ai/v1",
-    timeout: 120_000,
+    timeout: VISION_REQUEST_TIMEOUT_MS,
+    maxRetries: 0,
   });
 
   let dataUrl: string;
@@ -241,25 +180,20 @@ export async function extractTitlesWithGrok(params: {
   }
 
   try {
-    return await scanWithCaseCount(async (prompt, timeout) => {
-      const response = await client.chat.completions.create({
-        model,
-        temperature: 0,
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "image_url",
-                image_url: { url: dataUrl, detail: "high" },
-              },
-              { type: "text", text: prompt },
-            ],
-          },
-        ],
-      }, timeout ? { timeout, maxRetries: 0 } : undefined);
-      return response.choices[0]?.message?.content ?? "";
+    const response = await client.chat.completions.create({
+      model,
+      temperature: 0,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "image_url", image_url: { url: dataUrl, detail: "high" } },
+            { type: "text", text: SCAN_PROMPT },
+          ],
+        },
+      ],
     });
+    return parseTitles(response.choices[0]?.message?.content ?? "");
   } catch (error) {
     throw new Error(formatXaiError(error));
   }

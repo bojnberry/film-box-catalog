@@ -34,40 +34,21 @@ test("OCR keeps in-pass repeat titles without multiplying reads across orientati
     ["Twister", "Ocean’s Eleven", "Twister", "Ocean’s Eleven"]);
 });
 
-test("an independent case count adds a blank when recognition misses a whole case", async () => {
-  const { scanWithCaseCount } = jiti("../src/lib/vision.ts");
-  const recognized = JSON.stringify({
-    visibleCopies: 25,
-    titles: Array.from({ length: 25 }, (_, index) => ({ title: `Movie ${index + 1}`, format: "dvd" })),
-  });
-  const entries = await scanWithCaseCount(async (_, timeout) =>
-    timeout ? '{"visibleCopies":26}' : recognized,
-  );
-  assert.equal(entries.length, 26);
-  assert.deepEqual(entries.at(-1), { title: "", format: "unknown", needsReview: true });
-  assert.equal(entries[24].title, "Movie 25");
-
-  for (const count of ['{"visibleCopies":24}', '{"visibleCopies":null}', '{"visibleCopies":999}', "malformed"]) {
-    assert.equal((await scanWithCaseCount(async (_, timeout) => timeout ? count : recognized)).length, 25);
-  }
-  assert.equal((await scanWithCaseCount(async (_, timeout) => {
-    if (timeout) throw new Error("count request timed out");
-    return recognized;
-  })).length, 25);
-});
-
-test("audit inserts and flags a best guess between matching neighbors", async () => {
-  const { scanWithCaseCount } = jiti("../src/lib/vision.ts");
+test("Ollama returns ordered, flagged guesses with a single vision request", async (context) => {
+  const { extractTitlesWithOllama } = jiti("../src/lib/ollama.ts");
   const caddyshack = { title: "Caddyshack", format: "dvd" };
   const storm = { title: "The Perfect Storm", format: "dvd" };
-  const guess = { title: "Sphere", format: "dvd" };
-  const recognized = JSON.stringify({ visibleCopies: 3, titles: [caddyshack, storm] });
-  const compare = (titles) => scanWithCaseCount(async (_, timeout) =>
-    timeout ? JSON.stringify({ visibleCopies: titles.length, titles }) : recognized,
-  );
-  assert.deepEqual(await compare([caddyshack, guess, storm]), [
-    caddyshack, { ...guess, needsReview: true }, storm,
+  const guess = { title: "Sphere", format: "dvd", needsReview: true };
+  const content = JSON.stringify({ visibleCopies: 3, titles: [caddyshack, guess, storm] });
+  const fetchMock = context.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.ok(url.endsWith("/api/chat"));
+    const [{ content: prompt }] = JSON.parse(options.body).messages;
+    assert.match(prompt, /visibleCopies/);
+    assert.match(prompt, /needsReview/);
+    return Response.json({ message: { content } });
+  });
+  assert.deepEqual(await extractTitlesWithOllama({ buffer: Buffer.from("fixture") }), [
+    caddyshack, guess, storm,
   ]);
-  const ambiguous = await compare([caddyshack, guess, caddyshack, storm]);
-  assert.deepEqual(ambiguous.map(({ title }) => title), ["Caddyshack", "The Perfect Storm", "", ""]);
+  assert.equal(fetchMock.mock.callCount(), 1);
 });

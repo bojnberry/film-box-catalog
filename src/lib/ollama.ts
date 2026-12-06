@@ -1,5 +1,5 @@
 import type { ScannedTitle } from "./scan-types";
-import { scanWithCaseCount } from "./vision";
+import { parseTitles, SCAN_PROMPT, VISION_REQUEST_TIMEOUT_MS } from "./vision";
 
 function ollamaBaseUrl(): string {
   return (
@@ -31,34 +31,32 @@ export async function extractTitlesWithOllama(params: {
   const model = getOllamaModel();
   const images = [params.buffer.toString("base64")];
 
-  return scanWithCaseCount(async (prompt, timeout = 120_000) => {
-    const res = await fetch(`${ollamaBaseUrl()}/api/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        stream: false,
-        messages: [
-          {
-            role: "user",
-            content: prompt,
-            images,
-          },
-        ],
-      }),
-      signal: AbortSignal.timeout(timeout),
-    });
-
-    if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      throw new Error(
-        `Ollama request failed (${res.status}). Is model "${model}" installed? ${body.slice(0, 200)}`,
-      );
-    }
-
-    const data = (await res.json()) as {
-      message?: { content?: string };
-    };
-    return data.message?.content ?? "";
+  const res = await fetch(`${ollamaBaseUrl()}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model,
+      stream: false,
+      messages: [
+        {
+          role: "user",
+          content: SCAN_PROMPT,
+          images,
+        },
+      ],
+    }),
+    signal: AbortSignal.timeout(VISION_REQUEST_TIMEOUT_MS),
   });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(
+      `Ollama request failed (${res.status}). Is model "${model}" installed? ${body.slice(0, 200)}`,
+    );
+  }
+
+  const data = (await res.json()) as {
+    message?: { content?: string };
+  };
+  return parseTitles(data.message?.content ?? "");
 }
