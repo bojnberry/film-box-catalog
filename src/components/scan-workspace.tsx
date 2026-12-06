@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { confirmedRequest } from "@/lib/confirmed-request";
 import { FORMAT_LABELS, MEDIA_FORMATS, type MediaFormat } from "@/lib/format";
 import { REVIEW_LABELS, scanReviewCsv, type ScanComparison } from "@/lib/scan-review";
+import { normalizeTitle } from "@/lib/normalize";
 import type { FormatCounts } from "@/lib/ownership";
 import type { ScannedTitle } from "@/lib/scan-types";
 
@@ -182,14 +183,15 @@ export function ScanWorkspace() {
 
   async function saveTitles() {
     if (busy.current || state !== "review") return;
-    const cleaned = entries
-      .filter((row) => row.accepted)
-      .map((row) => ({ title: row.title.trim(), format: row.format }))
-      .filter((row) => row.title);
-    if (!cleaned.length) {
-      setError("Add at least one title before saving.");
+    const selected = entries.filter((row) => row.accepted);
+    if (!selected.length) return;
+    if (selected.some((row) => !normalizeTitle(row.title))) {
+      setError("Correct the selected titles before saving.");
       return;
     }
+
+    const cleaned = selected.map(({ title, format }) => ({ title: title.trim(), format }));
+    const selectedIds = new Set(selected.map(({ id }) => id));
 
     setError(null);
     busy.current = true;
@@ -204,11 +206,15 @@ export function ScanWorkspace() {
         return;
       }
       const { insertedCount, skippedCount } = data;
-      setSaveMessage(
-        `Added ${insertedCount} ${insertedCount === 1 ? "copy" : "copies"}` +
-        (skippedCount ? `, skipped ${skippedCount} invalid entries.` : "."),
-      );
-      setState("saved");
+      const remaining = entries.filter((entry) => !selectedIds.has(entry.id));
+      setEntries(remaining);
+      const added = `Added ${insertedCount} ${insertedCount === 1 ? "copy" : "copies"}.`;
+      const skipped = skippedCount ? ` ${skippedCount} invalid entries were skipped.` : "";
+      const remainingMessage = remaining.length
+        ? ` ${remaining.length} ${remaining.length === 1 ? "row remains" : "rows remain"} in review.`
+        : "";
+      setSaveMessage(added + skipped + remainingMessage);
+      setState(remaining.length ? "review" : "saved");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed.");
       setState("review");
@@ -304,7 +310,7 @@ export function ScanWorkspace() {
                 Review scan
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Check ownership, correct titles or formats, and accept the copies you want to save.
+                Check ownership and save the copies you accept. Any remaining rows stay in review.
               </p>
             </div>
             <span className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs text-primary">
@@ -484,7 +490,7 @@ export function ScanWorkspace() {
                   Saving…
                 </>
               ) : (
-                "Save accepted copies"
+                acceptedCount ? `Save ${acceptedCount} accepted ${acceptedCount === 1 ? "copy" : "copies"}` : "Save accepted copies"
               )}
             </Button>
             <Button type="button" variant="outline" onClick={exportReview} disabled={!editable || !comparisons || !entries.some((entry) => entry.title.trim())}>
@@ -502,7 +508,7 @@ export function ScanWorkspace() {
           </div>
 
           {saveMessage ? (
-            <p className="rounded-lg border border-success bg-success-surface px-4 py-3 text-sm text-success">
+            <p role="status" className="rounded-lg border border-success bg-success-surface px-4 py-3 text-sm text-success">
               {saveMessage}{" "}
               <Link href="/library" className="underline underline-offset-2">
                 Open library
