@@ -31,7 +31,8 @@ Copy and title rules:
 - Prefer the main theatrical title (not studio names, ratings, barcodes, or the words DVD/Blu-ray/VHS themselves).
 - If there are no distinguishable cases or tapes, return {"shelfFormat":"unknown","visibleCopies":0,"titles":[]}.`;
 
-const DEFAULT_GROK_TIMEOUT_MS = 90_000;
+const DEFAULT_GROK_TIMEOUT_MS = 120_000;
+const VISION_MAX_EDGE = 2048;
 
 function grokTimeoutMs() {
   const configured = Number(process.env.XAI_VISION_TIMEOUT_MS);
@@ -127,6 +128,12 @@ export function getXaiApiKey(): string | undefined {
 export function toVisionJpeg(buffer: Buffer): Promise<Buffer> {
   return sharp(buffer)
     .rotate()
+    .resize({
+      width: VISION_MAX_EDGE,
+      height: VISION_MAX_EDGE,
+      fit: "inside",
+      withoutEnlargement: true,
+    })
     .jpeg({ quality: 90, mozjpeg: true })
     .toBuffer();
 }

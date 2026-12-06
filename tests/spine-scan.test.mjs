@@ -72,3 +72,14 @@ test("scan falls back to Ollama and reports failures from both vision engines", 
     ...providers, hasGrok: () => false, hasOllama: async () => false,
   }), /No vision engine available/);
 });
+
+test("vision JPEG prep rotates phone photos and caps the long edge without cropping", async () => {
+  const { toVisionJpeg } = jiti("../src/lib/vision.ts");
+  const buffer = await sharp({
+    create: { width: 4000, height: 3000, channels: 3, background: "white" },
+  }).jpeg().withMetadata({ orientation: 6 }).toBuffer();
+  const { format, width, height, orientation } = await sharp(await toVisionJpeg(buffer)).metadata();
+  assert.deepEqual({ format, width, height, orientation }, {
+    format: "jpeg", width: 1536, height: 2048, orientation: undefined,
+  });
+});
