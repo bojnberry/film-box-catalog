@@ -1,4 +1,5 @@
-import { readCsv, restoreCsvText, serializeCsv } from "./csv";
+import { serializeCsv } from "./csv";
+import { restoreCsvText } from "./csv-escaping";
 import { FORMAT_LABELS, MEDIA_FORMATS } from "./format";
 import { normalizeTitle } from "./normalize";
 import type { Movie } from "./schema";
@@ -21,6 +22,54 @@ export function libraryCsv(movies: MovieListItem[]): string {
   return serializeCsv([...headers, ...labelHeaders], rows);
 }
 
+
+function readCsv(input: string): string[][] {
+  const text = input.replace(/^\uFEFF/, "");
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let state: "start" | "plain" | "quoted" | "closed" = "start";
+
+  function finishCell() {
+    row.push(cell);
+    cell = "";
+    state = "start";
+  }
+
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (state === "quoted") {
+      if (char !== '"') cell += char;
+      else if (text[index + 1] === '"') {
+        cell += '"';
+        index++;
+      } else state = "closed";
+      continue;
+    }
+
+    if (char === ",") {
+      finishCell();
+    } else if (char === "\n" || char === "\r") {
+      finishCell();
+      if (row.some(Boolean) || row.length > 1) rows.push(row);
+      row = [];
+      if (char === "\r" && text[index + 1] === "\n") index++;
+    } else if (state === "start" && char === '"') {
+      state = "quoted";
+    } else if (state === "closed" || char === '"') {
+      throw new Error(`Invalid CSV quoting in record ${rows.length + 1}.`);
+    } else {
+      cell += char;
+      state = "plain";
+    }
+  }
+  if (state === "quoted") throw new Error(`Unclosed quote in CSV record ${rows.length + 1}.`);
+  if (row.length || state !== "start") {
+    finishCell();
+    rows.push(row);
+  }
+  return rows;
+}
 
 export type LibraryCsvCopy = Movie & { genres: string[]; tags: string[] };
 
