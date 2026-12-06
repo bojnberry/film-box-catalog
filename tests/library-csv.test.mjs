@@ -20,7 +20,7 @@ test("CSV preserves physical copies, metadata, special characters and safe sprea
   assert.ok(header.startsWith('\uFEFF"Copy ID","Title"'));
   assert.ok(header.endsWith("\r\n"));
   assert.equal(csv.split(header).length, 2);
-  const fields = `"Amélie, ""édition""\nDVD","2001","DVD","Yes","2020-01-02T00:00:00.000Z","Comedy; Romance","'=1+1","tt0211915","https://www.imdb.com/title/tt0211915/","manual","2019-01-02T00:00:00.000Z","[""Comedy"",""Romance""]","[""=1+1""]"\r\n`;
+  const fields = `"Amélie, ""édition""\nDVD","2001","DVD","Yes","2020-01-02T00:00:00.000Z","Comedy; Romance","'=1+1","tt0211915","https://www.imdb.com/title/tt0211915/","manual","2019-01-02T00:00:00.000Z","[""Comedy"",""Romance""]","[""=1+1""]","","","","","",""\r\n`;
   assert.equal(csv, header + '"1",' + fields + '"2",' + fields);
 });
 
@@ -34,6 +34,8 @@ test("imports legacy exports and rejects malformed CSV before saving", () => {
   assert.equal(copy.title, "Friends, Season 3");
   assert.deepEqual(copy.tags, ["Keep", "Collection"]);
   assert.equal(copy.watchedAt, null);
+  assert.equal(copy.editionName, null);
+  assert.equal(copy.barcode, null);
   assert.throws(() => parseLibraryCsv(header + "\n" + row + "\n" + row), /repeated Copy ID/);
   assert.throws(() => parseLibraryCsv(header + '\n1,"unclosed'), /Unclosed quote/);
 });
@@ -79,4 +81,40 @@ test("library export and restore preserve metadata and reserve IDs across collis
     { ...parsed[0], id: 4 }, { ...parsed[1], id: 5 },
   ]), /fixture failure/);
   assert.equal(getMovie(4), null);
+});
+
+test("two copies of the same film retain their distinct editions on export and restore", (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-editions-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  process.env.SQLITE_PATH = join(directory, "source.db");
+  const { getDb } = jiti("../src/lib/db.ts");
+  const { movies } = jiti("../src/lib/schema.ts");
+  const { getMovie, listMovies, patchMovie, restoreLibraryCopies } = jiti("../src/lib/movies.ts");
+  const base = { title: "Twister", normalizedTitle: "twister", format: "dvd", source: "manual" };
+  getDb().insert(movies).values([{ ...base, id: 11 }, { ...base, id: 12 }]).run();
+
+  const edition = {
+    distributor: "Warner Bros.",
+    editionName: "Widescreen",
+    barcode: "001234567890",
+    catalogueNumber: "DVD-871",
+    region: "1",
+    editionNotes: 'Hinged case, with "chapter card"\nSecond line',
+  };
+  assert.equal(patchMovie(11, edition).movie.editionName, "Widescreen");
+  patchMovie(12, { editionName: "Special Edition", region: "2" });
+  assert.equal(patchMovie(12, { region: "" }).movie.region, null);
+  assert.deepEqual(listMovies({ query: "001234567890" }).map(({ id }) => id), [11]);
+  assert.deepEqual(listMovies({ query: "special edition" }).map(({ id }) => id), [12]);
+  assert.deepEqual(listMovies({ query: "chapter card" }).map(({ id }) => id), [11]);
+
+  const csv = libraryCsv(listMovies());
+  process.env.SQLITE_PATH = join(directory, "restored.db");
+  assert.equal(restoreLibraryCopies(parseLibraryCsv(csv)), 2);
+  const first = getMovie(11);
+  const second = getMovie(12);
+  for (const [field, value] of Object.entries(edition)) assert.equal(first[field], value);
+  assert.equal(second.editionName, "Special Edition");
+  assert.equal(second.barcode, null);
+  assert.equal(first.title, second.title);
 });

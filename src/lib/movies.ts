@@ -1,7 +1,8 @@
-import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
 import type { BulkAction } from "./bulk-actions";
 
 import { getDb } from "./db";
+import { EDITION_FIELDS, type EditionDetails } from "./edition";
 import { FORMAT_LABELS, isMediaFormat, type MediaFormat } from "./format";
 import { imdbUrlFor, lookupImdbByTitle, type ImdbLookup } from "./imdb";
 import { requireConfirmation } from "./confirmation";
@@ -222,7 +223,8 @@ export function listMovies(options: ListMoviesOptions = {}): LibraryMovie[] {
 
   if (q) {
     const pattern = `%${q.replace(/[%_]/g, "")}%`;
-    filters.push(like(sql`lower(${movies.title})`, pattern.toLowerCase()));
+    const columns = [movies.title, ...EDITION_FIELDS.map(([key]) => movies[key])];
+    filters.push(or(...columns.map((column) => like(sql`lower(${column})`, pattern.toLowerCase()))));
   }
   if (options.format) {
     filters.push(eq(movies.format, options.format));
@@ -387,7 +389,7 @@ export async function enrichMovieFromImdb(
   return getMovie(id);
 }
 
-export type MoviePatch = {
+export type MoviePatch = Partial<EditionDetails> & {
   title?: string;
   format?: MediaFormat;
   watched?: boolean;
@@ -405,6 +407,11 @@ export function updateMovie(
   if (!current) return null;
 
   const updates: Partial<Movie> = {};
+
+  for (const [key] of EDITION_FIELDS) {
+    const value = patch[key];
+    if (value !== undefined) updates[key] = value?.trim() || null;
+  }
 
   if (patch.title !== undefined) {
     const title = patch.title.trim();

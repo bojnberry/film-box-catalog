@@ -257,7 +257,7 @@ export function LibraryWorkspace() {
           <Input
             value={query}
             onChange={(e) => { setQuery(e.target.value); changeFilter(); }}
-            placeholder="Search titles…"
+            placeholder="Search titles or edition details…"
             className="h-11 border-input bg-card pl-10 text-foreground placeholder:text-muted-foreground"
             aria-label="Search movies"
           />
@@ -460,6 +460,12 @@ export function LibraryWorkspace() {
                     >
                       {movie.title}{movie.year ? ` (${movie.year})` : ""}
                     </Link>
+                    {(movie.editionName || movie.distributor || movie.barcode || movie.catalogueNumber || movie.region) && (
+                      <p className="mt-1 break-words text-xs text-muted-foreground">
+                        {[movie.editionName, movie.distributor, movie.catalogueNumber,
+                          movie.barcode, movie.region && `Region ${movie.region}`].filter(Boolean).join(" · ")}
+                      </p>
+                    )}
                     <p className="mt-1 text-xs text-muted-foreground">
                       {movie.genres.length
                         ? movie.genres.join(" · ")

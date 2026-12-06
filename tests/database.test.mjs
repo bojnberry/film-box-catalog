@@ -42,6 +42,8 @@ test("migrates the legacy index while preserving metadata and relationships", (c
   process.env.SQLITE_PATH = path;
   const { getMovie } = jiti("../src/lib/movies.ts");
   const movie = getMovie(41);
+  assert.equal(movie.editionName, null);
+  assert.equal(movie.distributor, null);
   assert.equal(movie.watched, true);
   assert.equal(movie.watchedAt.getTime(), 5000);
   assert.equal(movie.createdAt.getTime(), 4000);
@@ -51,7 +53,7 @@ test("migrates the legacy index while preserving metadata and relationships", (c
   assert.deepEqual(movie.tags, ["Favorite"]);
   assert.deepEqual(legacy.pragma("foreign_key_check"), []);
   assert.equal(legacy.pragma("index_list(movies)").find((index) => index.name === "movies_title_format_idx").unique, 0);
-  legacy.exec("INSERT INTO movies SELECT 42, title, normalized_title, format, source, watched, watched_at, imdb_id, year, created_at FROM movies WHERE id = 41");
+  legacy.exec("INSERT INTO movies (id, title, normalized_title, format, source, watched, watched_at, imdb_id, year, created_at) SELECT 42, title, normalized_title, format, source, watched, watched_at, imdb_id, year, created_at FROM movies WHERE id = 41");
   legacy.close();
   process.env.SQLITE_PATH = join(directory, "another.db");
   assert.equal(getMovie(41), null);
@@ -317,4 +319,42 @@ test("editing a copy title updates search and preserves its metadata", async (co
   assert.deepEqual(renamed, { ...before, title: renamed.title, normalizedTitle: renamed.normalizedTitle });
   assert.deepEqual(listMovies({ query: "Season 3" }).map(({ id }) => id), [row.id]);
   assert.equal(patchMovie(row.id, { title: "!!!" }), null);
+});
+
+test("a cached V2 connection upgrades in place before V3 reads or CSV restores", (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-schema-reload-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, "movies.db");
+  process.env.SQLITE_PATH = path;
+
+  const oldConnection = new Database(path);
+  oldConnection.exec(`
+    CREATE TABLE movies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, normalized_title TEXT NOT NULL,
+      format TEXT NOT NULL, source TEXT NOT NULL, watched INTEGER NOT NULL,
+      watched_at INTEGER, imdb_id TEXT, year TEXT, created_at INTEGER NOT NULL
+    );
+    INSERT INTO movies VALUES (7, 'Twister', 'twister', 'dvd', 'manual', 1,
+      5000, 'tt0117998', '1996', 4000);
+  `);
+  globalThis.__movieBoxDatabase?.sqlite.close();
+  globalThis.__movieBoxDatabase = { path, sqlite: oldConnection, db: {} };
+
+  const { getDb } = jiti("../src/lib/db.ts");
+  const { listMovies, restoreLibraryCopies } = jiti("../src/lib/movies.ts");
+  const { parseLibraryCsv } = jiti("../src/lib/library-csv.ts");
+  const [existing] = listMovies();
+  assert.equal(existing.id, 7);
+  assert.equal(existing.watchedAt.getTime(), 5000);
+  assert.equal(existing.distributor, null);
+  assert.equal(oldConnection.open, false);
+  assert.equal(getDb(), getDb());
+
+  const csv = "Copy ID,Title,Release year,Format,Watched,Watched at (UTC),Genres,Tags,IMDb ID,IMDb URL,Source,Added at (UTC)\n"
+    + "8,Arrival,2016,Blu-ray,No,,Drama,Keep,tt2543164,,manual,2020-01-01T00:00:00.000Z";
+  assert.equal(restoreLibraryCopies(parseLibraryCsv(csv)), 1);
+  const [restored, unchanged] = listMovies();
+  assert.deepEqual(restored.tags, ["Keep"]);
+  assert.equal(restored.distributor, null);
+  assert.deepEqual(unchanged, existing);
 });

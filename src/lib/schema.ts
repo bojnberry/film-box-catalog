@@ -23,6 +23,12 @@ export const movies = sqliteTable(
     watchedAt: integer("watched_at", { mode: "timestamp_ms" }),
     imdbId: text("imdb_id"),
     year: text("year"),
+    distributor: text("distributor"),
+    editionName: text("edition_name"),
+    barcode: text("barcode"),
+    catalogueNumber: text("catalogue_number"),
+    region: text("region"),
+    editionNotes: text("edition_notes"),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
