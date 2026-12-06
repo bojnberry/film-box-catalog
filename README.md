@@ -60,6 +60,7 @@ No key needed. The app detects `http://127.0.0.1:11434` automatically.
 | `XAI_API_KEY` | Recommended | xAI API key for Grok Vision |
 | `GROK_API_KEY` | No | Alias for `XAI_API_KEY` |
 | `XAI_VISION_MODEL` | No | Default `grok-4.7` |
+| `XAI_VISION_TIMEOUT_MS` | No | Time limit for a single Grok image request. Defaults to 90000 (90 seconds). |
 | `OLLAMA_BASE_URL` | No | Default `http://127.0.0.1:11434` |
 | `OLLAMA_VISION_MODEL` | No | Default `llava` |
 | `OMDB_API_KEY` | Recommended | Free key from [omdbapi.com](https://www.omdbapi.com/apikey.aspx) for IMDb + genres |

@@ -1,5 +1,5 @@
 import type { ScannedTitle } from "./scan-types";
-import { parseTitles, SCAN_PROMPT, VISION_REQUEST_TIMEOUT_MS } from "./vision";
+import { parseTitles, SCAN_PROMPT } from "./vision";
 
 function ollamaBaseUrl(): string {
   return (
@@ -45,11 +45,14 @@ export async function extractTitlesWithOllama(params: {
         },
       ],
     }),
-    signal: AbortSignal.timeout(VISION_REQUEST_TIMEOUT_MS),
+    signal: AbortSignal.timeout(45_000),
   });
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
+    if (res.status === 404 && /model .*not found/i.test(body)) {
+      throw new Error(`Model "${model}" is missing. Restore it with ollama pull ${model}.`);
+    }
     throw new Error(
       `Ollama request failed (${res.status}). Is model "${model}" installed? ${body.slice(0, 200)}`,
     );

@@ -31,7 +31,12 @@ Copy and title rules:
 - Prefer the main theatrical title (not studio names, ratings, barcodes, or the words DVD/Blu-ray/VHS themselves).
 - If there are no distinguishable cases or tapes, return {"shelfFormat":"unknown","visibleCopies":0,"titles":[]}.`;
 
-export const VISION_REQUEST_TIMEOUT_MS = 45_000;
+const DEFAULT_GROK_TIMEOUT_MS = 90_000;
+
+function grokTimeoutMs() {
+  const configured = Number(process.env.XAI_VISION_TIMEOUT_MS);
+  return Number.isSafeInteger(configured) && configured > 0 ? configured : DEFAULT_GROK_TIMEOUT_MS;
+}
 
 function addUnidentifiedCopies(titles: ScannedTitle[], count: unknown): ScannedTitle[] {
   if (typeof count !== "number" || !Number.isInteger(count) || count <= titles.length || count > 250) {
@@ -127,7 +132,10 @@ async function toJpegDataUrl(buffer: Buffer): Promise<string> {
   return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
 }
 
-function formatXaiError(error: unknown): string {
+function formatXaiError(error: unknown, timeoutMs: number): string {
+  if (error instanceof OpenAI.APIConnectionTimeoutError) {
+    return `No response within ${timeoutMs / 1000} seconds.`;
+  }
   if (error instanceof OpenAI.APIError) {
     const detail =
       typeof error.error === "object" &&
@@ -145,7 +153,7 @@ function formatXaiError(error: unknown): string {
     if (error.status === 404 || /model/i.test(detail)) {
       return `Grok model error: ${detail}. Set XAI_VISION_MODEL if needed (default grok-4.7).`;
     }
-    return `Grok API error (${error.status}): ${detail}`;
+    return error.status ? `API error (${error.status}): ${detail}` : detail;
   }
   if (error instanceof Error) return error.message;
   return "Unknown Grok API error";
@@ -163,10 +171,11 @@ export async function extractTitlesWithGrok(params: {
 
   const model = process.env.XAI_VISION_MODEL?.trim() || "grok-4.7";
 
+  const timeout = grokTimeoutMs();
   const client = new OpenAI({
     apiKey,
     baseURL: "https://api.x.ai/v1",
-    timeout: VISION_REQUEST_TIMEOUT_MS,
+    timeout,
     maxRetries: 0,
   });
 
@@ -195,6 +204,6 @@ export async function extractTitlesWithGrok(params: {
     });
     return parseTitles(response.choices[0]?.message?.content ?? "");
   } catch (error) {
-    throw new Error(formatXaiError(error));
+    throw new Error(formatXaiError(error, timeout), { cause: error });
   }
 }
