@@ -41,6 +41,7 @@ export function ScanWorkspace() {
   const comparisons = review?.key === comparisonKey ? review.comparisons : undefined;
   const comparisonError = review?.key === comparisonKey ? review.error : undefined;
   const editable = state === "review";
+  const questionableCount = entries.filter((entry) => entry.needsReview && entry.title.trim() && !entry.accepted).length;
   const untitledCount = entries.filter((entry) => !entry.title.trim()).length;
   const acceptedCount = entries.filter((entry) => entry.accepted && entry.title.trim()).length;
   const canCompare = state === "review" || state === "saving" || state === "saved";
@@ -78,7 +79,7 @@ export function ScanWorkspace() {
 
   function acceptEntries(predicate: (entry: ReviewEntry, index: number) => boolean) {
     setEntries((previous) => previous.map((entry, index) => ({
-      ...entry, accepted: Boolean(entry.title.trim()) && predicate(entry, index),
+      ...entry, accepted: Boolean(entry.title.trim()) && !entry.needsReview && predicate(entry, index),
     })));
   }
 
@@ -153,7 +154,7 @@ export function ScanWorkspace() {
 
   function updateTitle(index: number, value: string) {
     setEntries((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, title: value, accepted: false } : row)),
+      prev.map((row, i) => (i === index ? { ...row, title: value, accepted: false, needsReview: false } : row)),
     );
   }
 
@@ -317,8 +318,13 @@ export function ScanWorkspace() {
               Text-only OCR can miss cases it cannot read. Use Add blank row for any missing copies.
             </p>
           )}
+          {questionableCount > 0 && (
+            <p role="status" className="rounded-lg border border-warning bg-warning-surface px-3 py-2 text-sm text-warning">
+              Scan needs review. {questionableCount} {questionableCount === 1 ? "highlighted title is a guess" : "highlighted titles are guesses"}. Correct each guess or accept it individually.
+            </p>
+          )}
           {untitledCount > 0 && (
-            <p className="text-sm text-warning">
+            <p role="status" className="text-sm text-warning">
               {untitledCount} {untitledCount === 1 ? "row needs a title" : "rows need titles"} before you can accept them.
             </p>
           )}
@@ -359,7 +365,7 @@ export function ScanWorkspace() {
 
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" disabled={!editable || !entries.length} onClick={() => acceptEntries(() => true)}>
-              Accept all
+              Accept all clear reads
             </Button>
             <Button type="button" variant="outline" disabled={!editable || !acceptedCount} onClick={() => acceptEntries(() => false)}>
               Deny all
@@ -394,7 +400,10 @@ export function ScanWorkspace() {
               return (
                 <li
                   key={entry.id}
-                  className={`space-y-2 rounded-lg border border-border p-3 ${entry.accepted ? "bg-selected-surface" : "bg-card/70"}`}
+                  className={`space-y-2 rounded-lg border p-3 ${
+                    entry.needsReview && !entry.accepted ? "border-warning bg-warning-surface"
+                      : entry.accepted ? "border-border bg-selected-surface" : "border-border bg-card/70"
+                  }`}
                 >
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -441,6 +450,11 @@ export function ScanWorkspace() {
                       </Button>
                     </div>
                   </div>
+                  {entry.needsReview && !entry.accepted && (
+                    <p className="text-sm font-semibold text-warning">
+                      {entry.title ? "Best guess" : "Title or position could not be confirmed"}
+                    </p>
+                  )}
                   {comparison && comparison.status !== "incomplete" && (
                     <p className="text-sm text-muted-foreground">
                       <strong className={comparison.status === "possible" || comparison.status === "unknown" ? "text-warning" : "text-foreground"}>

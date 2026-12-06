@@ -44,7 +44,7 @@ test("an independent case count adds a blank when recognition misses a whole cas
     timeout ? '{"visibleCopies":26}' : recognized,
   );
   assert.equal(entries.length, 26);
-  assert.deepEqual(entries.at(-1), { title: "", format: "unknown" });
+  assert.deepEqual(entries.at(-1), { title: "", format: "unknown", needsReview: true });
   assert.equal(entries[24].title, "Movie 25");
 
   for (const count of ['{"visibleCopies":24}', '{"visibleCopies":null}', '{"visibleCopies":999}', "malformed"]) {
@@ -54,4 +54,20 @@ test("an independent case count adds a blank when recognition misses a whole cas
     if (timeout) throw new Error("count request timed out");
     return recognized;
   })).length, 25);
+});
+
+test("audit inserts and flags a best guess between matching neighbors", async () => {
+  const { scanWithCaseCount } = jiti("../src/lib/vision.ts");
+  const caddyshack = { title: "Caddyshack", format: "dvd" };
+  const storm = { title: "The Perfect Storm", format: "dvd" };
+  const guess = { title: "Sphere", format: "dvd" };
+  const recognized = JSON.stringify({ visibleCopies: 3, titles: [caddyshack, storm] });
+  const compare = (titles) => scanWithCaseCount(async (_, timeout) =>
+    timeout ? JSON.stringify({ visibleCopies: titles.length, titles }) : recognized,
+  );
+  assert.deepEqual(await compare([caddyshack, guess, storm]), [
+    caddyshack, { ...guess, needsReview: true }, storm,
+  ]);
+  const ambiguous = await compare([caddyshack, guess, caddyshack, storm]);
+  assert.deepEqual(ambiguous.map(({ title }) => title), ["Caddyshack", "The Perfect Storm", "", ""]);
 });
