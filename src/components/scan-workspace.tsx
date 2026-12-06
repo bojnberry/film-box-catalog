@@ -289,7 +289,7 @@ export function ScanWorkspace() {
           role="status"
           className="rounded-lg border border-warning bg-warning-surface px-4 py-3 text-sm text-warning"
         >
-          Grok Vision failed, fell back to {engine ?? "OCR"}: {warning}
+          {warning} Using {engine === "tesseract" ? "Tesseract OCR" : "Ollama"}.
         </p>
       ) : null}
 

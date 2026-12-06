@@ -52,3 +52,19 @@ test("Ollama returns ordered, flagged guesses with a single vision request", asy
   ]);
   assert.equal(fetchMock.mock.callCount(), 1);
 });
+
+test("an Ollama missing-model error falls through to OCR and keeps the Grok failure reason", async () => {
+  const { extractTitlesFromImage } = jiti("../src/lib/extract.ts");
+  const titles = [{ title: "Sphere", format: "dvd" }];
+  const result = await extractTitlesFromImage({ buffer: Buffer.from("fixture"), mimeType: "image/jpeg" }, {
+    hasGrok: () => true,
+    hasOllama: async () => true,
+    grok: async () => { throw new Error("Request timed out"); },
+    ollama: async () => { throw new Error("Model llava not found"); },
+    tesseract: async () => titles,
+  });
+  assert.deepEqual(result, {
+    titles, engine: "tesseract",
+    warning: "Grok Vision failed: Request timed out Ollama failed: Model llava not found",
+  });
+});
