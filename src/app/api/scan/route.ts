@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireViewer } from "@/lib/auth";
+import { scanShelfSections } from "@/lib/scan-sections";
 import { extractTitlesFromImage } from "@/lib/extract";
 
 export const runtime = "nodejs";
@@ -46,10 +47,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await extractTitlesFromImage({
-      buffer,
-      mimeType: file.type || "image/jpeg",
-    });
+    const strategy = formData.get("strategy");
+    const result = strategy === "sections" || strategy === "rotated-sections"
+      ? await scanShelfSections(buffer, strategy === "rotated-sections")
+      : await extractTitlesFromImage({ buffer, mimeType: file.type });
 
     return NextResponse.json(result);
   } catch (error) {

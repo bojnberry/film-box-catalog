@@ -169,6 +169,7 @@ function formatXaiError(error: unknown, timeoutMs: number): string {
 export async function extractTitlesWithGrok(params: {
   buffer: Buffer;
   mimeType: string;
+  instruction?: string;
 }): Promise<ScannedTitle[]> {
   const apiKey = getXaiApiKey();
   if (!apiKey) {
@@ -204,7 +205,7 @@ export async function extractTitlesWithGrok(params: {
           role: "user",
           content: [
             { type: "image_url", image_url: { url: dataUrl, detail: "high" } },
-            { type: "text", text: SCAN_PROMPT },
+            { type: "text", text: params.instruction ? `${SCAN_PROMPT}\n\n${params.instruction}` : SCAN_PROMPT },
           ],
         },
       ],

@@ -25,6 +25,8 @@ type ScanState = "idle" | "scanning" | "review" | "saving" | "saved";
 
 export function ScanWorkspace() {
   const { confirm, dialog } = useOperationConfirmation();
+  const scanFile = useRef<File | null>(null);
+  const [turnedOver, setTurnedOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [entries, setEntries] = useState<ReviewEntry[]>([]);
@@ -99,6 +101,8 @@ export function ScanWorkspace() {
     if (busy.current) return;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(null);
+    scanFile.current = null;
+    setTurnedOver(false);
     if (inputRef.current) inputRef.current.value = "";
     setError(null);
     setEntries([]);
@@ -108,20 +112,25 @@ export function ScanWorkspace() {
     setSaveMessage(null);
   }
 
-  async function handleFile(file: File | undefined) {
+  async function handleFile(file: File | undefined, strategy?: "sections" | "rotated-sections") {
     if (!file || busy.current) return;
     busy.current = true;
     setError(null);
     setSaveMessage(null);
-    setEngine(null);
     setWarning(null);
-
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setPreviewUrl(URL.createObjectURL(file));
+    if (!strategy) {
+      setEngine(null);
+      setEntries([]);
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(URL.createObjectURL(file));
+      scanFile.current = file;
+    }
+    setTurnedOver(strategy === "rotated-sections");
     setState("scanning");
 
     const formData = new FormData();
     formData.append("image", file);
+    if (strategy) formData.append("strategy", strategy);
 
     try {
       const res = await fetch("/api/scan", { method: "POST", body: formData });
@@ -145,7 +154,7 @@ export function ScanWorkspace() {
       setState("review");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Scan failed.");
-      setState("idle");
+      setState(strategy && entries.length ? "review" : "idle");
     } finally {
       busy.current = false;
     }
@@ -247,7 +256,7 @@ export function ScanWorkspace() {
             <img
               src={previewUrl}
               alt="Uploaded movie boxes"
-              className="absolute inset-0 h-full w-full object-cover opacity-40 transition-opacity group-hover:opacity-50"
+              className={`absolute inset-0 h-full w-full object-cover opacity-40 transition-opacity group-hover:opacity-50 ${turnedOver ? "rotate-180" : ""}`}
             />
           ) : null}
           <div className="relative z-10 flex flex-col items-center gap-3">
@@ -287,9 +296,22 @@ export function ScanWorkspace() {
           role="status"
           className="rounded-lg border border-warning bg-warning-surface px-4 py-3 text-sm text-warning"
         >
-          {warning} Using Ollama.
+          {warning}{engine === "ollama" ? " Using Ollama." : ""}
         </p>
       ) : null}
+
+      {previewUrl && !acceptedCount && (state === "review" || state === "idle") && (
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline"
+            onClick={() => void handleFile(scanFile.current ?? undefined, "sections")}>
+            Retry with Grok in sections
+          </Button>
+          <Button type="button" variant="outline"
+            onClick={() => void handleFile(scanFile.current ?? undefined, "rotated-sections")}>
+            Rotate 180° and retry in sections
+          </Button>
+        </div>
+      )}
 
       {(state === "review" || state === "saving" || state === "saved") && (
         <section className="animate-fade-up space-y-4">

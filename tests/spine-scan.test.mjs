@@ -83,3 +83,22 @@ test("vision JPEG prep rotates phone photos and caps the long edge without cropp
     format: "jpeg", width: 1536, height: 2048, orientation: undefined,
   });
 });
+
+test("shelf sections preserve width and cover a rotated stack from top to bottom", async () => {
+  const { shelfSections } = jiti("../src/lib/scan-sections.ts");
+  const pixels = Buffer.from(Array.from({length: 12}, (_, y) =>
+    Array.from({length: 12}, () => [y < 4 ? 255 : 0, 0, y >= 8 ? 255 : 0]).flat(),
+  ).flat());
+  const source = await sharp(pixels, {raw: {width: 12, height: 12, channels: 3}}).png().toBuffer();
+  const sections = await shelfSections(source, true);
+  assert.equal(sections.length, 3);
+  const first = await sharp(sections[0]).stats();
+  const last = await sharp(sections[2]).stats();
+  assert.ok(first.channels[2].mean > 200);
+  assert.ok(last.channels[0].mean > 200);
+  const sizes = await Promise.all(sections.map(async (section) => {
+    const { width, height } = await sharp(section).metadata();
+    return { width, height };
+  }));
+  assert.deepEqual(sizes, Array.from({ length: 3 }, () => ({ width: 12, height: 4 })));
+});
