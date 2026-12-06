@@ -30,7 +30,10 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open [http://localhost:3456](http://localhost:3456).
+Open [http://localhost:3456](http://localhost:3456). From a phone on the
+same Wi-Fi, open `http://<computer’s 192.168.x.x address>:3456`. Next.js
+allows the computer’s active addresses in that range at startup. Restart the
+dev server if its LAN address changes.
 
 ### Option A — Grok Vision (recommended)
 
