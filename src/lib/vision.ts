@@ -3,7 +3,6 @@ import sharp from "sharp";
 import {
   applyFormatHints,
   parseMediaFormat,
-  type MediaFormat,
 } from "./format";
 import { normalizeTitle } from "./normalize";
 import type { ScannedTitle } from "./scan-types";
@@ -13,6 +12,7 @@ export const SCAN_PROMPT = `You are identifying physical movie media from a phot
 Return ONLY valid JSON (no markdown) with this shape:
 {
   "shelfFormat": "dvd" | "bluray" | "vhs" | "unknown",
+  "visibleCopies": 1,
   "titles": [{"title":"Movie Name","format":"dvd"|"bluray"|"vhs"|"unknown"}]
 }
 
@@ -23,26 +23,30 @@ How to set format — be aggressive when packaging evidence is present:
 - If the whole shelf/photo is clearly one media type, set shelfFormat to that type AND set every title's format to match.
 - Only use "unknown" when there is truly no packaging cue.
 
-Title rules:
+Copy and title rules:
+- First count the individual movie cases or tapes you can distinguish, shelf by shelf from left to right. Report that count in visibleCopies.
+- Return exactly one row per visible copy, in shelf order. If two spines show the same title, include two rows even when their formats are identical.
+- For a visible copy whose title you cannot read confidently, use an empty string for title and report its format if apparent. Keep this row in its original position.
+- Do not invent titles, cases, or positions you cannot see.
 - Prefer the main theatrical title (not studio names, ratings, barcodes, or the words DVD/Blu-ray/VHS themselves).
-- Skip unreadable text.
-- If nothing is readable, return {"shelfFormat":"unknown","titles":[]}.`;
+- If there are no distinguishable cases or tapes, return {"shelfFormat":"unknown","visibleCopies":0,"titles":[]}.`;
 
 function parseTitleItem(item: unknown): ScannedTitle | null {
-  let title = "";
-  let format: MediaFormat = "unknown";
-
   if (typeof item === "string") {
-    title = item.trim();
-  } else if (item && typeof item === "object") {
-    const obj = item as { title?: unknown; format?: unknown; name?: unknown };
-    if (typeof obj.title === "string") title = obj.title.trim();
-    else if (typeof obj.name === "string") title = obj.name.trim();
-    format = parseMediaFormat(obj.format);
+    const title = item.trim();
+    return normalizeTitle(title) ? { title, format: "unknown" } : null;
   }
+  if (!item || typeof item !== "object") return null;
 
-  if (!title || !normalizeTitle(title)) return null;
-  return { title, format };
+  const { title, format, name } = item as { title?: unknown; format?: unknown; name?: unknown };
+  const value = title === undefined ? name : title;
+  if (typeof value !== "string" && value !== null) return null;
+  const text = value?.trim() ?? "";
+  return { title: normalizeTitle(text) ? text : "", format: parseMediaFormat(format) };
+}
+
+function parseRows(items: unknown[]): ScannedTitle[] {
+  return items.map(parseTitleItem).filter((row): row is ScannedTitle => row !== null);
 }
 
 export function parseTitles(content: string): ScannedTitle[] {
@@ -54,6 +58,7 @@ export function parseTitles(content: string): ScannedTitle[] {
     try {
       const parsed = JSON.parse(objectMatch[0]) as {
         shelfFormat?: unknown;
+        visibleCopies?: unknown;
         titles?: unknown;
         movies?: unknown;
       };
@@ -64,15 +69,11 @@ export function parseTitles(content: string): ScannedTitle[] {
           : null;
       if (list) {
         const shelfFormat = parseMediaFormat(parsed.shelfFormat);
-        const titles: ScannedTitle[] = [];
-        const seen = new Set<string>();
-        for (const item of list) {
-          const row = parseTitleItem(item);
-          if (!row) continue;
-          const key = `${normalizeTitle(row.title)}::${row.format}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          titles.push(row);
+        const titles = parseRows(list);
+        const count = parsed.visibleCopies;
+        // Honor a separately reported count without allocating unbounded model output.
+        if (typeof count === "number" && Number.isInteger(count) && count <= 250) {
+          while (titles.length < count) titles.push({ title: "", format: "unknown" });
         }
         return applyFormatHints(titles, {
           shelfFormat: shelfFormat === "unknown" ? null : shelfFormat,
@@ -95,18 +96,7 @@ export function parseTitles(content: string): ScannedTitle[] {
   }
   if (!Array.isArray(parsed)) return [];
 
-  const seen = new Set<string>();
-  const titles: ScannedTitle[] = [];
-  for (const item of parsed) {
-    const row = parseTitleItem(item);
-    if (!row) continue;
-    const key = `${normalizeTitle(row.title)}::${row.format}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    titles.push(row);
-  }
-
-  return applyFormatHints(titles, { rawText: trimmed });
+  return applyFormatHints(parseRows(parsed), { rawText: trimmed });
 }
 
 export function getXaiApiKey(): string | undefined {

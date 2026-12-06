@@ -41,6 +41,7 @@ export function ScanWorkspace() {
   const comparisons = review?.key === comparisonKey ? review.comparisons : undefined;
   const comparisonError = review?.key === comparisonKey ? review.error : undefined;
   const editable = state === "review";
+  const untitledCount = entries.filter((entry) => !entry.title.trim()).length;
   const acceptedCount = entries.filter((entry) => entry.accepted && entry.title.trim()).length;
   const canCompare = state === "review" || state === "saving" || state === "saved";
 
@@ -311,6 +312,17 @@ export function ScanWorkspace() {
             </span>
           </div>
 
+          {engine === "tesseract" && (
+            <p className="text-sm text-muted-foreground">
+              Text-only OCR can miss cases it cannot read. Use Add blank row for any missing copies.
+            </p>
+          )}
+          {untitledCount > 0 && (
+            <p className="text-sm text-warning">
+              {untitledCount} {untitledCount === 1 ? "row needs a title" : "rows need titles"} before you can accept them.
+            </p>
+          )}
+
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span>Set all to</span>
             <Button
@@ -403,7 +415,7 @@ export function ScanWorkspace() {
                         aria-label={`Movie title (row ${index + 1})`}
                         value={entry.title}
                         onChange={(e) => updateTitle(index, e.target.value)}
-                        placeholder="Movie title"
+                        placeholder="Enter movie title"
                         className="h-10 border-input bg-card text-foreground placeholder:text-muted-foreground"
                         disabled={state === "saving" || state === "saved"}
                       />

@@ -37,16 +37,13 @@ function looksLikeTitle(line: string): boolean {
 }
 
 export function titlesFromOcrText(text: string): ScannedTitle[] {
-  const seen = new Set<string>();
   const titles: ScannedTitle[] = [];
 
   for (const raw of text.split(/\r?\n/)) {
     const line = cleanLine(raw);
     if (!looksLikeTitle(line)) continue;
 
-    const key = normalizeTitle(line);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
+    if (!normalizeTitle(line)) continue;
     titles.push({ title: line, format: "unknown" });
   }
 
@@ -95,14 +92,19 @@ async function preprocessVariants(buffer: Buffer): Promise<Buffer[]> {
   return [prepared, rotated90, rotated270];
 }
 
-function mergeTitles(batches: ScannedTitle[][]): ScannedTitle[] {
-  const seen = new Set<string>();
+export function mergeOcrPasses(batches: ScannedTitle[][]): ScannedTitle[] {
+  const maxOccurrences = new Map<string, number>();
   const titles: ScannedTitle[] = [];
   for (const batch of batches) {
+    const passOccurrences = new Map<string, number>();
     for (const item of batch) {
       const key = `${normalizeTitle(item.title)}::${item.format}`;
-      if (!normalizeTitle(item.title) || seen.has(key)) continue;
-      seen.add(key);
+      const count = (passOccurrences.get(key) ?? 0) + 1;
+      passOccurrences.set(key, count);
+      // Multiple orientations read the same photo. Keep the highest count
+      // observed in one pass instead of adding repeat reads across passes.
+      if (count <= (maxOccurrences.get(key) ?? 0)) continue;
+      maxOccurrences.set(key, count);
       titles.push(item);
     }
   }
@@ -139,7 +141,7 @@ export async function extractTitlesWithTesseract(params: {
     preserve_interword_spaces: "1",
   });
 
-  return applyFormatHints(mergeTitles(batches), {
+  return applyFormatHints(mergeOcrPasses(batches), {
     rawText: rawChunks.join("\n"),
   });
 }

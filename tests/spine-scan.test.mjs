@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createJiti } from "jiti";
+
+const jiti = createJiti(import.meta.url, { fsCache: false });
+const { parseTitles } = jiti("../src/lib/vision.ts");
+const { mergeOcrPasses, titlesFromOcrText } = jiti("../src/lib/ocr.ts");
+
+test("vision keeps physical copies, unreadable rows and a reported count shortfall", () => {
+  const entries = parseTitles(JSON.stringify({
+    shelfFormat: "dvd",
+    visibleCopies: 7,
+    titles: [
+      { title: "Twister", format: "dvd" },
+      { title: "", format: "dvd" },
+      { title: "Twister", format: "dvd" },
+      { title: "Ocean's Eleven", format: "dvd" },
+      { title: null, format: "dvd" },
+      { title: "Ocean's Eleven", format: "dvd" },
+    ],
+  }));
+  assert.deepEqual(entries.map(({ title }) => title), [
+    "Twister", "", "Twister", "Ocean's Eleven", "", "Ocean's Eleven", "",
+  ]);
+  assert.ok(entries.every(({ format }) => format === "dvd"));
+  assert.equal(parseTitles('["Twister", "Twister"]').length, 2);
+  assert.deepEqual(parseTitles('{"visibleCopies":99999999,"titles":[]}'), []);
+});
+
+test("OCR keeps in-pass repeat titles without multiplying reads across orientations", () => {
+  const first = titlesFromOcrText("Twister\nOcean’s Eleven");
+  const second = titlesFromOcrText("Twister\nTwister\nOcean’s Eleven\nOcean’s Eleven");
+  assert.deepEqual(mergeOcrPasses([first, second, first]).map(({ title }) => title),
+    ["Twister", "Ocean’s Eleven", "Twister", "Ocean’s Eleven"]);
+});
