@@ -7,32 +7,18 @@ import {
 import { normalizeTitle } from "./normalize";
 import type { ScannedTitle } from "./scan-types";
 
-export const SCAN_PROMPT = `You are identifying physical movie media from a photo of boxes, cases, spines, or tapes.
+export const SCAN_PROMPT = `Read the movie-case spines in this photo. Text may be upright, upside down, sideways, or mirrored. Ignore logos, barcodes, and catalogue numbers.
 
-Return ONLY valid JSON (no markdown) with this shape:
-{
-  "shelfFormat": "dvd" | "bluray" | "vhs" | "unknown",
-  "visibleCopies": 1,
-  "titles": [{"title":"Movie Name","format":"dvd"|"bluray"|"vhs"|"unknown","needsReview":false}]
-}
+Return only JSON in this shape:
+{"shelfFormat":"dvd","visibleCopies":1,"titles":[{"title":"Movie Name","format":"dvd","needsReview":false}]}
 
-How to set format — be aggressive when packaging evidence is present:
-- "bluray" if you see Blu-ray / BLU-RAY / BD / 4K Ultra HD / UHD branding, slim Blu-ray case proportions, or blue-ish spine banners typical of Blu-ray.
-- "dvd" if you see DVD / DVD VIDEO logos or classic DVD case art.
-- "vhs" if these are videotape shells/clamshells (much thicker/boxier than disc cases), or VHS / Video Home System labeling.
-- If the whole shelf/photo is clearly one media type, set shelfFormat to that type AND set every title's format to match.
-- Only use "unknown" when there is truly no packaging cue.
+- Count visible physical cases and return one entry per case in photo order, top to bottom and left to right. Repeat a title when it appears on separate cases.
+- Use the visible lettering to make your best reading. Mark uncertain readings with needsReview: true. If you see a case but cannot make a credible guess, keep its row with an empty title.
+- Format values are dvd, bluray (including UHD/4K), vhs, or unknown. Use packaging and spine markings. Set shelfFormat to unknown for mixed or uncertain shelves.
+- If no cases are distinguishable, return {"shelfFormat":"unknown","visibleCopies":0,"titles":[]}.`;
 
-Copy and title rules:
-- First count the individual movie cases or tapes you can distinguish, shelf by shelf from left to right. Report that count in visibleCopies.
-- Return exactly one row per visible copy, in shelf order. If two spines show the same title, include two rows even when their formats are identical.
-- For a visible copy whose title is uncertain, give your best guess from visible letters or artwork and set needsReview to true. Leave title empty only if there is no credible guess. Keep the row in its original position.
-- Do not invent titles, cases, or positions you cannot see.
-- Prefer the main theatrical title (not studio names, ratings, barcodes, or the words DVD/Blu-ray/VHS themselves).
-- If there are no distinguishable cases or tapes, return {"shelfFormat":"unknown","visibleCopies":0,"titles":[]}.`;
-
-const DEFAULT_GROK_TIMEOUT_MS = 120_000;
-const VISION_MAX_EDGE = 2048;
+const DEFAULT_GROK_TIMEOUT_MS = 180_000;
+const VISION_MAX_EDGE = 1800;
 
 function grokTimeoutMs() {
   const configured = Number(process.env.XAI_VISION_TIMEOUT_MS);
@@ -134,7 +120,7 @@ export function toVisionJpeg(buffer: Buffer): Promise<Buffer> {
       fit: "inside",
       withoutEnlargement: true,
     })
-    .jpeg({ quality: 90, mozjpeg: true })
+    .jpeg({ quality: 85, mozjpeg: true })
     .toBuffer();
 }
 

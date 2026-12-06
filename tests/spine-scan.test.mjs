@@ -80,7 +80,7 @@ test("vision JPEG prep rotates phone photos and caps the long edge without cropp
   }).jpeg().withMetadata({ orientation: 6 }).toBuffer();
   const { format, width, height, orientation } = await sharp(await toVisionJpeg(buffer)).metadata();
   assert.deepEqual({ format, width, height, orientation }, {
-    format: "jpeg", width: 1536, height: 2048, orientation: undefined,
+    format: "jpeg", width: 1350, height: 1800, orientation: undefined,
   });
 });
 
