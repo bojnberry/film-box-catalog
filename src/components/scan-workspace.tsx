@@ -20,6 +20,10 @@ function formatCounts(counts: FormatCounts) {
     .map((format) => `${counts[format]} ${FORMAT_LABELS[format]}`).join(" · ");
 }
 
+function needsTitleReview(entry: ScannedTitle) {
+  return entry.confidence === "medium" || entry.confidence === "low";
+}
+
 type ScanState = "idle" | "scanning" | "review" | "saving" | "saved";
 
 export function ScanWorkspace() {
@@ -41,6 +45,7 @@ export function ScanWorkspace() {
   const comparisons = review?.key === comparisonKey ? review.comparisons : undefined;
   const comparisonError = review?.key === comparisonKey ? review.error : undefined;
   const editable = state === "review";
+  const reviewCount = entries.filter((entry) => needsTitleReview(entry) && !entry.accepted).length;
   const acceptedCount = entries.filter((entry) => entry.accepted && entry.title.trim()).length;
   const canCompare = state === "review" || state === "saving" || state === "saved";
 
@@ -77,7 +82,7 @@ export function ScanWorkspace() {
 
   function acceptEntries(predicate: (entry: ReviewEntry, index: number) => boolean) {
     setEntries((previous) => previous.map((entry, index) => ({
-      ...entry, accepted: Boolean(entry.title.trim()) && predicate(entry, index),
+      ...entry, accepted: Boolean(entry.title.trim()) && !needsTitleReview(entry) && predicate(entry, index),
     })));
   }
 
@@ -152,7 +157,7 @@ export function ScanWorkspace() {
 
   function updateTitle(index: number, value: string) {
     setEntries((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, title: value, accepted: false } : row)),
+      prev.map((row, i) => (i === index ? { ...row, title: value, accepted: false, confidence: undefined } : row)),
     );
   }
 
@@ -347,7 +352,7 @@ export function ScanWorkspace() {
 
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" disabled={!editable || !entries.length} onClick={() => acceptEntries(() => true)}>
-              Accept all
+              Accept all clear reads
             </Button>
             <Button type="button" variant="outline" disabled={!editable || !acceptedCount} onClick={() => acceptEntries(() => false)}>
               Deny all
@@ -374,6 +379,12 @@ export function ScanWorkspace() {
             </ul>
           )}
 
+          {reviewCount > 0 && (
+            <p role="status" className="rounded-lg border border-warning bg-warning-surface px-3 py-2 text-sm text-warning">
+              {reviewCount} {reviewCount === 1 ? "spine needs" : "spines need"} a title check. Correct or accept highlighted titles individually.
+            </p>
+          )}
+
           <ul className="space-y-2">
             {entries.map((entry, index) => {
               const comparison = comparisons?.[index];
@@ -382,7 +393,10 @@ export function ScanWorkspace() {
               return (
                 <li
                   key={entry.id}
-                  className={`space-y-2 rounded-lg border border-border p-3 ${entry.accepted ? "bg-selected-surface" : "bg-card/70"}`}
+                  className={`space-y-2 rounded-lg border p-3 ${
+                    needsTitleReview(entry) && !entry.accepted ? "border-warning bg-warning-surface"
+                      : entry.accepted ? "border-border bg-selected-surface" : "border-border bg-card/70"
+                  }`}
                 >
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -429,6 +443,11 @@ export function ScanWorkspace() {
                       </Button>
                     </div>
                   </div>
+                  {needsTitleReview(entry) && !entry.accepted && (
+                    <p className="text-sm font-semibold text-warning">
+                      {entry.title ? `${entry.confidence === "low" ? "Low" : "Medium"} confidence` : "Unreadable spine — enter title"}
+                    </p>
+                  )}
                   {comparison && comparison.status !== "incomplete" && (
                     <p className="text-sm text-muted-foreground">
                       <strong className={comparison.status === "possible" || comparison.status === "unknown" ? "text-warning" : "text-foreground"}>
