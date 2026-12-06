@@ -1,7 +1,9 @@
+import { needsSpreadsheetEscape } from "./csv-escaping";
+
 function csvCell(value: string | number | null): string {
   const text = String(value ?? "");
-  // Keep collection text from being interpreted as a spreadsheet formula.
-  const safe = /^[\t\r\n]|^\s*[=+\-@＝＋－＠]/u.test(text) ? "'" + text : text;
+  // Keep text from being interpreted as a formula, including when re-exported.
+  const safe = needsSpreadsheetEscape(text) ? "'" + text : text;
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 

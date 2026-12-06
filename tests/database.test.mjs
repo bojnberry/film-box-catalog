@@ -296,3 +296,25 @@ test("the client confirmation flow sends no write retry when cancelled", async (
   );
   assert.deepEqual(requests, [operation, operation, { ...operation, confirmationToken: "fixture" }]);
 });
+
+test("editing a copy title updates search and preserves its metadata", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-title-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  process.env.SQLITE_PATH = join(directory, "movies.db");
+  const { getDb } = jiti("../src/lib/db.ts");
+  const { movies } = jiti("../src/lib/schema.ts");
+  const { getMovie, listMovies, patchMovie, setMovieTags } = jiti("../src/lib/movies.ts");
+  const db = getDb();
+  const row = db.insert(movies).values({
+    title: "Friends", normalizedTitle: "friends", format: "dvd", source: "scan",
+    imdbId: "tt0108778", year: "1994", watched: true, watchedAt: new Date("2020-01-02"),
+  }).returning().get();
+  setMovieTags(row.id, ["Keep"]);
+  const before = getMovie(row.id);
+  const renamed = patchMovie(row.id, { title: " Friends — Season 3 " }).movie;
+  assert.equal(renamed.title, "Friends — Season 3");
+  assert.equal(renamed.normalizedTitle, "friends season 3");
+  assert.deepEqual(renamed, { ...before, title: renamed.title, normalizedTitle: renamed.normalizedTitle });
+  assert.deepEqual(listMovies({ query: "Season 3" }).map(({ id }) => id), [row.id]);
+  assert.equal(patchMovie(row.id, { title: "!!!" }), null);
+});

@@ -1,3 +1,4 @@
+import { normalizeTitle } from "@/lib/normalize";
 import { NextResponse } from "next/server";
 import { requireViewer } from "@/lib/auth";
 import { isMediaFormat } from "@/lib/format";
@@ -64,6 +65,7 @@ export async function PATCH(
     }
 
     const body = (await request.json()) as {
+      title?: unknown;
       format?: unknown;
       watched?: unknown;
       watchedAt?: unknown;
@@ -72,6 +74,10 @@ export async function PATCH(
       confirmationToken?: unknown;
     };
 
+    const title = body.title;
+    if (title !== undefined && (typeof title !== "string" || !normalizeTitle(title))) {
+      return NextResponse.json({ error: "Enter a valid title." }, { status: 400 });
+    }
     if (body.format !== undefined && !isMediaFormat(body.format)) {
       return NextResponse.json(
         { error: 'format must be "dvd"|"bluray"|"vhs"|"unknown".' },
@@ -115,6 +121,7 @@ export async function PATCH(
     }
 
     const result = patchMovie(id, {
+      title,
       format: isMediaFormat(body.format) ? body.format : undefined,
       watched: typeof body.watched === "boolean" ? body.watched : undefined,
       watchedAt:

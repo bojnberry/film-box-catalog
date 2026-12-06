@@ -6,6 +6,7 @@ import { FORMAT_LABELS, isMediaFormat, type MediaFormat } from "./format";
 import { imdbUrlFor, lookupImdbByTitle, type ImdbLookup } from "./imdb";
 import { requireConfirmation } from "./confirmation";
 import { createOwnershipLookup, findDuplicateWarnings, type FormatCounts } from "./ownership";
+import type { LibraryCsvCopy } from "./library-csv";
 import type { OwnershipFilter, SortDirection, SortField } from "./library-options";
 import { normalizeTitle } from "./normalize";
 import {
@@ -289,6 +290,26 @@ export function listTags(): Tag[] {
   return getDb().select().from(tags).orderBy(asc(tags.name)).all();
 }
 
+export function restoreLibraryCopies(copies: LibraryCsvCopy[]) {
+  const db = getDb();
+  return db.transaction(() => {
+    const usedIds = new Set(db.select({ id: movies.id }).from(movies).all().map(({ id }) => id));
+    // Reserve incoming IDs before generating replacements for collisions.
+    const ordered = [
+      ...copies.filter(({ id }) => !usedIds.has(id)),
+      ...copies.filter(({ id }) => usedIds.has(id)),
+    ];
+    for (const { id, genres, tags, ...copy } of ordered) {
+      const row = db.insert(movies).values({
+        ...copy, id: usedIds.has(id) ? undefined : id,
+      }).returning({ id: movies.id }).get();
+      if (genres.length) setMovieGenres(row.id, genres);
+      if (tags.length) setMovieTags(row.id, tags);
+    }
+    return copies.length;
+  }, { behavior: "immediate" });
+}
+
 export async function addMovies(
   items: MovieInput[],
   source: "scan" | "manual",
@@ -367,6 +388,7 @@ export async function enrichMovieFromImdb(
 }
 
 export type MoviePatch = {
+  title?: string;
   format?: MediaFormat;
   watched?: boolean;
   watchedAt?: string | null;
@@ -383,6 +405,14 @@ export function updateMovie(
   if (!current) return null;
 
   const updates: Partial<Movie> = {};
+
+  if (patch.title !== undefined) {
+    const title = patch.title.trim();
+    const normalizedTitle = normalizeTitle(title);
+    if (!normalizedTitle) return null;
+    updates.title = title;
+    updates.normalizedTitle = normalizedTitle;
+  }
 
   if (patch.format !== undefined) {
     if (!isMediaFormat(patch.format)) return null;

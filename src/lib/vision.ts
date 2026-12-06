@@ -28,24 +28,49 @@ Title rules:
 - Skip unreadable text.
 - If nothing is readable, return {"shelfFormat":"unknown","titles":[]}.`;
 
-function parseTitleItem(item: unknown): ScannedTitle | null {
+const GROK_SPINE_PROMPT = `Read the movie-case spines in the photo in physical order, top to bottom and left to right. Text can be upside down, sideways, obscured, or mirrored. For each visible spine give your best reading, including repeat titles on separate spines. Use UNREADABLE in that position if you cannot make out a title. Ignore logos, barcodes, and catalogue numbers.
+Return JSON only: {"shelfFormat":"unknown","titles":[{"title":"Movie title","format":"dvd","confidence":"high"}]}.
+Confidence is high, medium, or low. Format is dvd, bluray (including 4K), vhs, or unknown. Use unknown for a mixed shelf.`;
+
+function parseTitleItem(item: unknown, preservePositions: boolean): ScannedTitle | null {
   let title = "";
   let format: MediaFormat = "unknown";
+  let confidence: ScannedTitle["confidence"];
 
   if (typeof item === "string") {
     title = item.trim();
   } else if (item && typeof item === "object") {
-    const obj = item as { title?: unknown; format?: unknown; name?: unknown };
+    const obj = item as { title?: unknown; format?: unknown; name?: unknown; confidence?: unknown };
     if (typeof obj.title === "string") title = obj.title.trim();
     else if (typeof obj.name === "string") title = obj.name.trim();
     format = parseMediaFormat(obj.format);
+    if (obj.confidence === "high" || obj.confidence === "medium" || obj.confidence === "low") {
+      confidence = obj.confidence;
+    }
   }
 
+  if (preservePositions && /^unreadable$/i.test(title)) {
+    return { title: "", format, confidence: "low" };
+  }
   if (!title || !normalizeTitle(title)) return null;
-  return { title, format };
+  return confidence ? { title, format, confidence } : { title, format };
 }
 
-export function parseTitles(content: string): ScannedTitle[] {
+function parseRows(items: unknown[], preservePositions: boolean): ScannedTitle[] {
+  const titles: ScannedTitle[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    const row = parseTitleItem(item, preservePositions);
+    if (!row) continue;
+    const key = `${normalizeTitle(row.title)}::${row.format}`;
+    if (!preservePositions && seen.has(key)) continue;
+    seen.add(key);
+    titles.push(row);
+  }
+  return titles;
+}
+
+export function parseTitles(content: string, preservePositions = false): ScannedTitle[] {
   const trimmed = content.trim();
 
   // Prefer object wrapper with shelfFormat
@@ -64,17 +89,7 @@ export function parseTitles(content: string): ScannedTitle[] {
           : null;
       if (list) {
         const shelfFormat = parseMediaFormat(parsed.shelfFormat);
-        const titles: ScannedTitle[] = [];
-        const seen = new Set<string>();
-        for (const item of list) {
-          const row = parseTitleItem(item);
-          if (!row) continue;
-          const key = `${normalizeTitle(row.title)}::${row.format}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          titles.push(row);
-        }
-        return applyFormatHints(titles, {
+        return applyFormatHints(parseRows(list, preservePositions), {
           shelfFormat: shelfFormat === "unknown" ? null : shelfFormat,
           rawText: trimmed,
         });
@@ -95,18 +110,7 @@ export function parseTitles(content: string): ScannedTitle[] {
   }
   if (!Array.isArray(parsed)) return [];
 
-  const seen = new Set<string>();
-  const titles: ScannedTitle[] = [];
-  for (const item of parsed) {
-    const row = parseTitleItem(item);
-    if (!row) continue;
-    const key = `${normalizeTitle(row.title)}::${row.format}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    titles.push(row);
-  }
-
-  return applyFormatHints(titles, { rawText: trimmed });
+  return applyFormatHints(parseRows(parsed, preservePositions), { rawText: trimmed });
 }
 
 export function getXaiApiKey(): string | undefined {
@@ -121,7 +125,8 @@ export function getXaiApiKey(): string | undefined {
 async function toJpegDataUrl(buffer: Buffer): Promise<string> {
   const jpeg = await sharp(buffer)
     .rotate()
-    .jpeg({ quality: 90, mozjpeg: true })
+    .resize({ width: 1800, height: 1800, fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 85, mozjpeg: true })
     .toBuffer();
   return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
 }
@@ -165,7 +170,8 @@ export async function extractTitlesWithGrok(params: {
   const client = new OpenAI({
     apiKey,
     baseURL: "https://api.x.ai/v1",
-    timeout: 120_000,
+    timeout: 180_000,
+    maxRetries: 0,
   });
 
   let dataUrl: string;
@@ -180,7 +186,7 @@ export async function extractTitlesWithGrok(params: {
   try {
     const response = await client.chat.completions.create({
       model,
-      temperature: 0,
+      temperature: 0.2,
       messages: [
         {
           role: "user",
@@ -189,13 +195,13 @@ export async function extractTitlesWithGrok(params: {
               type: "image_url",
               image_url: { url: dataUrl, detail: "high" },
             },
-            { type: "text", text: SCAN_PROMPT },
+            { type: "text", text: GROK_SPINE_PROMPT },
           ],
         },
       ],
     });
 
-    return parseTitles(response.choices[0]?.message?.content ?? "[]");
+    return parseTitles(response.choices[0]?.message?.content ?? "[]", true);
   } catch (error) {
     throw new Error(formatXaiError(error));
   }

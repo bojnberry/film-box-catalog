@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { confirmedRequest } from "@/lib/confirmed-request";
 import { FORMAT_LABELS, MEDIA_FORMATS, type MediaFormat } from "@/lib/format";
 import { REVIEW_LABELS, scanReviewCsv, type ScanComparison } from "@/lib/scan-review";
+import { normalizeTitle } from "@/lib/normalize";
 import type { FormatCounts } from "@/lib/ownership";
 import type { ScannedTitle } from "@/lib/scan-types";
 
@@ -18,6 +19,10 @@ type ReviewEntry = ScannedTitle & { id: number; accepted: boolean };
 function formatCounts(counts: FormatCounts) {
   return MEDIA_FORMATS.filter((format) => counts[format] > 0)
     .map((format) => `${counts[format]} ${FORMAT_LABELS[format]}`).join(" · ");
+}
+
+function needsTitleReview(entry: ScannedTitle) {
+  return entry.confidence === "medium" || entry.confidence === "low";
 }
 
 type ScanState = "idle" | "scanning" | "review" | "saving" | "saved";
@@ -41,6 +46,7 @@ export function ScanWorkspace() {
   const comparisons = review?.key === comparisonKey ? review.comparisons : undefined;
   const comparisonError = review?.key === comparisonKey ? review.error : undefined;
   const editable = state === "review";
+  const reviewCount = entries.filter((entry) => needsTitleReview(entry) && !entry.accepted).length;
   const acceptedCount = entries.filter((entry) => entry.accepted && entry.title.trim()).length;
   const canCompare = state === "review" || state === "saving" || state === "saved";
 
@@ -77,7 +83,7 @@ export function ScanWorkspace() {
 
   function acceptEntries(predicate: (entry: ReviewEntry, index: number) => boolean) {
     setEntries((previous) => previous.map((entry, index) => ({
-      ...entry, accepted: Boolean(entry.title.trim()) && predicate(entry, index),
+      ...entry, accepted: Boolean(entry.title.trim()) && !needsTitleReview(entry) && predicate(entry, index),
     })));
   }
 
@@ -152,7 +158,7 @@ export function ScanWorkspace() {
 
   function updateTitle(index: number, value: string) {
     setEntries((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, title: value, accepted: false } : row)),
+      prev.map((row, i) => (i === index ? { ...row, title: value, accepted: false, confidence: undefined } : row)),
     );
   }
 
@@ -177,14 +183,15 @@ export function ScanWorkspace() {
 
   async function saveTitles() {
     if (busy.current || state !== "review") return;
-    const cleaned = entries
-      .filter((row) => row.accepted)
-      .map((row) => ({ title: row.title.trim(), format: row.format }))
-      .filter((row) => row.title);
-    if (!cleaned.length) {
-      setError("Add at least one title before saving.");
+    const selected = entries.filter((row) => row.accepted);
+    if (!selected.length) return;
+    if (selected.some((row) => !normalizeTitle(row.title))) {
+      setError("Correct the selected titles before saving.");
       return;
     }
+
+    const cleaned = selected.map(({ title, format }) => ({ title: title.trim(), format }));
+    const selectedIds = new Set(selected.map(({ id }) => id));
 
     setError(null);
     busy.current = true;
@@ -199,11 +206,15 @@ export function ScanWorkspace() {
         return;
       }
       const { insertedCount, skippedCount } = data;
-      setSaveMessage(
-        `Added ${insertedCount} ${insertedCount === 1 ? "copy" : "copies"}` +
-        (skippedCount ? `, skipped ${skippedCount} invalid entries.` : "."),
-      );
-      setState("saved");
+      const remaining = entries.filter((entry) => !selectedIds.has(entry.id));
+      setEntries(remaining);
+      const added = `Added ${insertedCount} ${insertedCount === 1 ? "copy" : "copies"}.`;
+      const skipped = skippedCount ? ` ${skippedCount} invalid entries were skipped.` : "";
+      const remainingMessage = remaining.length
+        ? ` ${remaining.length} ${remaining.length === 1 ? "row remains" : "rows remain"} in review.`
+        : "";
+      setSaveMessage(added + skipped + remainingMessage);
+      setState(remaining.length ? "review" : "saved");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Save failed.");
       setState("review");
@@ -299,7 +310,7 @@ export function ScanWorkspace() {
                 Review scan
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Check ownership, correct titles or formats, and accept the copies you want to save.
+                Check ownership and save the copies you accept. Any remaining rows stay in review.
               </p>
             </div>
             <span className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs text-primary">
@@ -347,7 +358,7 @@ export function ScanWorkspace() {
 
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" disabled={!editable || !entries.length} onClick={() => acceptEntries(() => true)}>
-              Accept all
+              Accept all clear reads
             </Button>
             <Button type="button" variant="outline" disabled={!editable || !acceptedCount} onClick={() => acceptEntries(() => false)}>
               Deny all
@@ -374,6 +385,12 @@ export function ScanWorkspace() {
             </ul>
           )}
 
+          {reviewCount > 0 && (
+            <p role="status" className="rounded-lg border border-warning bg-warning-surface px-3 py-2 text-sm text-warning">
+              {reviewCount} {reviewCount === 1 ? "spine needs" : "spines need"} a title check. Correct or accept highlighted titles individually.
+            </p>
+          )}
+
           <ul className="space-y-2">
             {entries.map((entry, index) => {
               const comparison = comparisons?.[index];
@@ -382,7 +399,10 @@ export function ScanWorkspace() {
               return (
                 <li
                   key={entry.id}
-                  className={`space-y-2 rounded-lg border border-border p-3 ${entry.accepted ? "bg-selected-surface" : "bg-card/70"}`}
+                  className={`space-y-2 rounded-lg border p-3 ${
+                    needsTitleReview(entry) && !entry.accepted ? "border-warning bg-warning-surface"
+                      : entry.accepted ? "border-border bg-selected-surface" : "border-border bg-card/70"
+                  }`}
                 >
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -429,6 +449,11 @@ export function ScanWorkspace() {
                       </Button>
                     </div>
                   </div>
+                  {needsTitleReview(entry) && !entry.accepted && (
+                    <p className="text-sm font-semibold text-warning">
+                      {entry.title ? `${entry.confidence === "low" ? "Low" : "Medium"} confidence` : "Unreadable spine — enter title"}
+                    </p>
+                  )}
                   {comparison && comparison.status !== "incomplete" && (
                     <p className="text-sm text-muted-foreground">
                       <strong className={comparison.status === "possible" || comparison.status === "unknown" ? "text-warning" : "text-foreground"}>
@@ -465,7 +490,7 @@ export function ScanWorkspace() {
                   Saving…
                 </>
               ) : (
-                "Save accepted copies"
+                acceptedCount ? `Save ${acceptedCount} accepted ${acceptedCount === 1 ? "copy" : "copies"}` : "Save accepted copies"
               )}
             </Button>
             <Button type="button" variant="outline" onClick={exportReview} disabled={!editable || !comparisons || !entries.some((entry) => entry.title.trim())}>
@@ -483,7 +508,7 @@ export function ScanWorkspace() {
           </div>
 
           {saveMessage ? (
-            <p className="rounded-lg border border-success bg-success-surface px-4 py-3 text-sm text-success">
+            <p role="status" className="rounded-lg border border-success bg-success-surface px-4 py-3 text-sm text-success">
               {saveMessage}{" "}
               <Link href="/library" className="underline underline-offset-2">
                 Open library
