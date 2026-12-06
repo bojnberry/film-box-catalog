@@ -123,13 +123,12 @@ export function getXaiApiKey(): string | undefined {
   );
 }
 
-/** xAI only accepts JPEG/PNG for image understanding. */
-async function toJpegDataUrl(buffer: Buffer): Promise<string> {
-  const jpeg = await sharp(buffer)
+/** Make phone photos upright and use a common format for both vision engines. */
+export function toVisionJpeg(buffer: Buffer): Promise<Buffer> {
+  return sharp(buffer)
     .rotate()
     .jpeg({ quality: 90, mozjpeg: true })
     .toBuffer();
-  return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
 }
 
 function formatXaiError(error: unknown, timeoutMs: number): string {
@@ -181,7 +180,8 @@ export async function extractTitlesWithGrok(params: {
 
   let dataUrl: string;
   try {
-    dataUrl = await toJpegDataUrl(params.buffer);
+    const jpeg = await toVisionJpeg(params.buffer);
+    dataUrl = `data:image/jpeg;base64,${jpeg.toString("base64")}`;
   } catch {
     throw new Error(
       "Could not convert that image to JPEG for Grok (try a JPG or PNG).",

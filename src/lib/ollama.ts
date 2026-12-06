@@ -1,5 +1,5 @@
 import type { ScannedTitle } from "./scan-types";
-import { parseTitles, SCAN_PROMPT } from "./vision";
+import { parseTitles, SCAN_PROMPT, toVisionJpeg } from "./vision";
 
 function ollamaBaseUrl(): string {
   return (
@@ -29,7 +29,8 @@ export async function extractTitlesWithOllama(params: {
   buffer: Buffer;
 }): Promise<ScannedTitle[]> {
   const model = getOllamaModel();
-  const images = [params.buffer.toString("base64")];
+  const jpeg = await toVisionJpeg(params.buffer);
+  const images = [jpeg.toString("base64")];
 
   const res = await fetch(`${ollamaBaseUrl()}/api/chat`, {
     method: "POST",
@@ -37,10 +38,13 @@ export async function extractTitlesWithOllama(params: {
     body: JSON.stringify({
       model,
       stream: false,
+      options: { temperature: 0 },
       messages: [
         {
           role: "user",
-          content: SCAN_PROMPT,
+          content: `${SCAN_PROMPT}
+
+For this scan, only enter a title if some lettering on that specific case supports it. Artwork alone is not enough. Leave the title empty rather than substituting a similar movie or guessing from neighboring cases.`,
           images,
         },
       ],
@@ -61,5 +65,5 @@ export async function extractTitlesWithOllama(params: {
   const data = (await res.json()) as {
     message?: { content?: string };
   };
-  return parseTitles(data.message?.content ?? "");
+  return parseTitles(data.message?.content ?? "").map((row) => ({ ...row, needsReview: true }));
 }

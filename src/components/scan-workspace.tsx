@@ -309,9 +309,14 @@ export function ScanWorkspace() {
             )}
           </div>
 
+          {engine === "ollama" && (
+            <p className="text-sm text-warning">
+              Ollama’s reads are unverified. Check each title against the photo before accepting it.
+            </p>
+          )}
           {questionableCount > 0 && (
             <p role="status" className="rounded-lg border border-warning bg-warning-surface px-3 py-2 text-sm text-warning">
-              Scan needs review. {questionableCount} {questionableCount === 1 ? "highlighted title is a guess" : "highlighted titles are guesses"}. Correct each guess or accept it individually.
+              Scan needs review. {questionableCount} {questionableCount === 1 ? "highlighted title needs checking" : "highlighted titles need checking"}. Correct each guess or accept it individually.
             </p>
           )}
           {untitledCount > 0 && (
@@ -443,7 +448,7 @@ export function ScanWorkspace() {
                   </div>
                   {entry.needsReview && !entry.accepted && (
                     <p className="text-sm font-semibold text-warning">
-                      {entry.title ? "Best guess" : "Title or position could not be confirmed"}
+                      {entry.title ? (engine === "ollama" ? "Unverified read" : "Best guess") : "Title or position could not be confirmed"}
                     </p>
                   )}
                   {comparison && comparison.status !== "incomplete" && (

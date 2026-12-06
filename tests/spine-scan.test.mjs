@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import sharp from "sharp";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { fsCache: false });
@@ -34,13 +35,18 @@ test("Ollama returns ordered, flagged guesses with a single vision request", asy
   const content = JSON.stringify({ visibleCopies: 3, titles: [caddyshack, guess, storm] });
   const fetchMock = context.mock.method(globalThis, "fetch", async (url, options) => {
     assert.ok(url.endsWith("/api/chat"));
-    const [{ content: prompt }] = JSON.parse(options.body).messages;
+    const [{ content: prompt, images }] = JSON.parse(options.body).messages;
+    const { format, width, height } = await sharp(Buffer.from(images[0], "base64")).metadata();
+    assert.deepEqual({ format, width, height }, { format: "jpeg", width: 8, height: 12 });
+    assert.match(prompt, /lettering on that specific case/);
     assert.match(prompt, /visibleCopies/);
     assert.match(prompt, /needsReview/);
     return Response.json({ message: { content } });
   });
-  assert.deepEqual(await extractTitlesWithOllama({ buffer: Buffer.from("fixture") }), [
-    caddyshack, guess, storm,
+  const buffer = await sharp({ create: { width: 12, height: 8, channels: 3, background: "white" } })
+    .jpeg().withMetadata({ orientation: 6 }).toBuffer();
+  assert.deepEqual(await extractTitlesWithOllama({ buffer }), [
+    { ...caddyshack, needsReview: true }, guess, { ...storm, needsReview: true },
   ]);
   assert.equal(fetchMock.mock.callCount(), 1);
 });
