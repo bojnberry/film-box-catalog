@@ -86,6 +86,20 @@ possible matches and shows their counts separately. The multiple-format
 filter counts confirmed matches in known formats. See [AGENTS.md](AGENTS.md) for the
 WAL-safe backup and restore procedure and isolated development setup.
 
+## CSV backup and restore
+
+In Library, use **Export library as CSV** to save the collection and
+**Import library CSV** to restore it. Import adds every copy in the file,
+including intentional duplicates. Use an empty library for a complete restore.
+If an ID is already in use, the imported copy receives a new one. Tags, genres,
+IMDb IDs, watched status, and timestamps are restored without a metadata lookup.
+The JSON label columns in new exports preserve labels containing semicolons.
+Older exports use the displayed semicolon-separated labels. Keep the original
+CSV headers and use the unchanged export for backup and restore.
+
+Open a copy in Library and use **Save title** to rename it while retaining its
+metadata.
+
 ## Themes
 
 Use the colour theme selector in the header to switch palettes. Legacy is the

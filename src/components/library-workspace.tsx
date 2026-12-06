@@ -37,6 +37,9 @@ export function LibraryWorkspace() {
   const [error, setError] = useState<string | null>(null);
   const [manualTitle, setManualTitle] = useState("");
   const [manualFormat, setManualFormat] = useState<MediaFormat>("unknown");
+  const [importFile, setImportFile] = useState<File>();
+  const [importMessage, setImportMessage] = useState<string>();
+  const importInput = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
 
@@ -141,6 +144,22 @@ export function LibraryWorkspace() {
     }
   }
 
+  function importLibrary() {
+    if (!importFile) return;
+    const file = importFile;
+    return mutate(async () => {
+      setImportMessage(undefined);
+      const response = await fetch("/api/movies/import", { method: "POST", body: file });
+      const data = await response.json() as { importedCount?: number; error?: string };
+      if (!response.ok) throw new Error(data.error || "Could not import library CSV.");
+      const count = data.importedCount ?? 0;
+      setImportMessage(count ? `Imported ${count} ${count === 1 ? "copy" : "copies"}.` : "This CSV contains no copies.");
+      setImportFile(undefined);
+      if (importInput.current) importInput.current.value = "";
+      return count > 0;
+    });
+  }
+
   function addManual() {
     const title = manualTitle.trim();
     if (!title) return;
@@ -203,6 +222,33 @@ export function LibraryWorkspace() {
         >
           Export library as CSV
         </a>
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm font-medium text-primary">Import library CSV</summary>
+          <form className="mt-2 space-y-2" onSubmit={(event) => {
+            event.preventDefault();
+            void importLibrary();
+          }}>
+            <p className="text-sm text-muted-foreground">
+              Choose a library export. Import adds every copy in the file and leaves existing copies in place.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={importInput}
+                type="file"
+                aria-label="Choose library CSV"
+                accept=".csv,text/csv"
+                className="max-w-full text-sm text-foreground"
+                disabled={saving}
+                onChange={(event) => {
+                  setImportFile(event.target.files?.[0]);
+                  setImportMessage(undefined);
+                }}
+              />
+              <Button type="submit" disabled={!importFile || saving}>Import copies</Button>
+            </div>
+            {importMessage && <p role="status" className="text-sm text-success">{importMessage}</p>}
+          </form>
+        </details>
       </section>
 
       <section className="animate-fade-up-delay space-y-4">
