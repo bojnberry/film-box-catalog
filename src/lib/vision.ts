@@ -10,12 +10,12 @@ import type { ScannedTitle } from "./scan-types";
 export const SCAN_PROMPT = `Read the movie-case spines in this photo. Text may be upright, upside down, sideways, or mirrored. Ignore logos, barcodes, and catalogue numbers.
 
 Return only JSON in this shape:
-{"shelfFormat":"dvd","visibleCopies":1,"titles":[{"title":"Movie Name","format":"dvd","needsReview":false}]}
+{"shelfFormat":"dvd","titles":[{"title":"Movie Name","format":"dvd","needsReview":false}]}
 
-- Count visible physical cases and return one entry per case in photo order, top to bottom and left to right. Repeat a title when it appears on separate cases.
-- Use the visible lettering to make your best reading. Mark uncertain readings with needsReview: true. If you see a case but cannot make a credible guess, keep its row with an empty title.
+- Return readable titles in photo order. Repeat a title when it is visible on separate spines.
+- Include credible partial reads and mark them with needsReview: true. Skip spines with no readable title evidence.
 - Format values are dvd, bluray (including UHD/4K), vhs, or unknown. Use packaging and spine markings. Set shelfFormat to unknown for mixed or uncertain shelves.
-- If no cases are distinguishable, return {"shelfFormat":"unknown","visibleCopies":0,"titles":[]}.`;
+- If no titles are readable, return {"shelfFormat":"unknown","titles":[]}.`;
 
 const DEFAULT_GROK_TIMEOUT_MS = 180_000;
 const VISION_MAX_EDGE = 1800;
@@ -23,16 +23,6 @@ const VISION_MAX_EDGE = 1800;
 function grokTimeoutMs() {
   const configured = Number(process.env.XAI_VISION_TIMEOUT_MS);
   return Number.isSafeInteger(configured) && configured > 0 ? configured : DEFAULT_GROK_TIMEOUT_MS;
-}
-
-function addUnidentifiedCopies(titles: ScannedTitle[], count: unknown): ScannedTitle[] {
-  if (typeof count !== "number" || !Number.isInteger(count) || count <= titles.length || count > 250) {
-    return titles;
-  }
-  return [
-    ...titles,
-    ...Array.from({ length: count - titles.length }, (): ScannedTitle => ({ title: "", format: "unknown", needsReview: true })),
-  ];
 }
 
 function parseTitleItem(item: unknown): ScannedTitle | null {
@@ -66,7 +56,6 @@ export function parseTitles(content: string): ScannedTitle[] {
     try {
       const parsed = JSON.parse(objectMatch[0]) as {
         shelfFormat?: unknown;
-        visibleCopies?: unknown;
         titles?: unknown;
         movies?: unknown;
       };
@@ -77,8 +66,7 @@ export function parseTitles(content: string): ScannedTitle[] {
           : null;
       if (list) {
         const shelfFormat = parseMediaFormat(parsed.shelfFormat);
-        const titles = addUnidentifiedCopies(parseRows(list), parsed.visibleCopies);
-        return applyFormatHints(titles, {
+        return applyFormatHints(parseRows(list), {
           shelfFormat: shelfFormat === "unknown" ? null : shelfFormat,
           rawText: trimmed,
         });

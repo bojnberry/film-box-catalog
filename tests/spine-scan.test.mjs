@@ -6,7 +6,7 @@ import { createJiti } from "jiti";
 const jiti = createJiti(import.meta.url, { fsCache: false });
 const { parseTitles } = jiti("../src/lib/vision.ts");
 
-test("vision keeps physical copies, unreadable rows and a reported count shortfall", () => {
+test("vision preserves repeat reads and ignores a legacy case count", () => {
   const entries = parseTitles(JSON.stringify({
     shelfFormat: "dvd",
     visibleCopies: 7,
@@ -20,7 +20,7 @@ test("vision keeps physical copies, unreadable rows and a reported count shortfa
     ],
   }));
   assert.deepEqual(entries.map(({ title }) => title), [
-    "Twister", "", "Twister", "Ocean's Eleven", "", "Ocean's Eleven", "",
+    "Twister", "", "Twister", "Ocean's Eleven", "", "Ocean's Eleven",
   ]);
   assert.ok(entries.every(({ format }) => format === "dvd"));
   assert.equal(parseTitles('["Twister", "Twister"]').length, 2);
@@ -32,14 +32,14 @@ test("Ollama returns ordered, flagged guesses with a single vision request", asy
   const caddyshack = { title: "Caddyshack", format: "dvd" };
   const storm = { title: "The Perfect Storm", format: "dvd" };
   const guess = { title: "Sphere", format: "dvd", needsReview: true };
-  const content = JSON.stringify({ visibleCopies: 3, titles: [caddyshack, guess, storm] });
+  const content = JSON.stringify({ titles: [caddyshack, guess, storm] });
   const fetchMock = context.mock.method(globalThis, "fetch", async (url, options) => {
     assert.ok(url.endsWith("/api/chat"));
     const [{ content: prompt, images }] = JSON.parse(options.body).messages;
     const { format, width, height } = await sharp(Buffer.from(images[0], "base64")).metadata();
     assert.deepEqual({ format, width, height }, { format: "jpeg", width: 8, height: 12 });
     assert.match(prompt, /lettering on that specific case/);
-    assert.match(prompt, /visibleCopies/);
+    assert.doesNotMatch(prompt, /visibleCopies|count visible/i);
     assert.match(prompt, /needsReview/);
     return Response.json({ message: { content } });
   });
