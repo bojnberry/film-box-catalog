@@ -4,7 +4,6 @@ import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { fsCache: false });
 const { parseTitles } = jiti("../src/lib/vision.ts");
-const { mergeOcrPasses, titlesFromOcrText } = jiti("../src/lib/ocr.ts");
 
 test("vision keeps physical copies, unreadable rows and a reported count shortfall", () => {
   const entries = parseTitles(JSON.stringify({
@@ -27,13 +26,6 @@ test("vision keeps physical copies, unreadable rows and a reported count shortfa
   assert.deepEqual(parseTitles('{"visibleCopies":99999999,"titles":[]}'), []);
 });
 
-test("OCR keeps in-pass repeat titles without multiplying reads across orientations", () => {
-  const first = titlesFromOcrText("Twister\nOcean’s Eleven");
-  const second = titlesFromOcrText("Twister\nTwister\nOcean’s Eleven\nOcean’s Eleven");
-  assert.deepEqual(mergeOcrPasses([first, second, first]).map(({ title }) => title),
-    ["Twister", "Ocean’s Eleven", "Twister", "Ocean’s Eleven"]);
-});
-
 test("Ollama returns ordered, flagged guesses with a single vision request", async (context) => {
   const { extractTitlesWithOllama } = jiti("../src/lib/ollama.ts");
   const caddyshack = { title: "Caddyshack", format: "dvd" };
@@ -53,18 +45,24 @@ test("Ollama returns ordered, flagged guesses with a single vision request", asy
   assert.equal(fetchMock.mock.callCount(), 1);
 });
 
-test("an Ollama missing-model error falls through to OCR and keeps the Grok failure reason", async () => {
+test("scan falls back to Ollama and reports failures from both vision engines", async () => {
   const { extractTitlesFromImage } = jiti("../src/lib/extract.ts");
+  const params = { buffer: Buffer.from("fixture"), mimeType: "image/jpeg" };
   const titles = [{ title: "Sphere", format: "dvd" }];
-  const result = await extractTitlesFromImage({ buffer: Buffer.from("fixture"), mimeType: "image/jpeg" }, {
+  const providers = {
     hasGrok: () => true,
     hasOllama: async () => true,
     grok: async () => { throw new Error("Request timed out"); },
+    ollama: async () => titles,
+  };
+  assert.deepEqual(await extractTitlesFromImage(params, providers), {
+    titles, engine: "ollama", warning: "Grok Vision failed: Request timed out",
+  });
+  await assert.rejects(extractTitlesFromImage(params, {
+    ...providers,
     ollama: async () => { throw new Error("Model llava not found"); },
-    tesseract: async () => titles,
-  });
-  assert.deepEqual(result, {
-    titles, engine: "tesseract",
-    warning: "Grok Vision failed: Request timed out Ollama failed: Model llava not found",
-  });
+  }), /Grok Vision failed: Request timed out Ollama failed: Model llava not found/);
+  await assert.rejects(extractTitlesFromImage(params, {
+    ...providers, hasGrok: () => false, hasOllama: async () => false,
+  }), /No vision engine available/);
 });

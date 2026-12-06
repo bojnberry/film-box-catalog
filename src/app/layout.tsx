@@ -17,7 +17,7 @@ const sans = Source_Sans_3({
 export const metadata: Metadata = {
   title: "Movie Box Scanner",
   description:
-    "Photograph your movie boxes, extract titles with Grok, Ollama, or OCR, and keep a searchable home library.",
+    "Photograph your movie boxes, extract titles with Grok or Ollama, and keep a searchable home library.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

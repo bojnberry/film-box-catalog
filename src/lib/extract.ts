@@ -1,14 +1,12 @@
 import { extractTitlesWithOllama, isOllamaAvailable } from "./ollama";
-import { extractTitlesWithTesseract } from "./ocr";
 import type { ScannedTitle } from "./scan-types";
 import { extractTitlesWithGrok, getXaiApiKey } from "./vision";
 
-export type ScanEngine = "grok" | "ollama" | "tesseract";
+export type ScanEngine = "grok" | "ollama";
 
 const engines = {
   grok: extractTitlesWithGrok,
   ollama: extractTitlesWithOllama,
-  tesseract: extractTitlesWithTesseract,
   hasGrok: () => Boolean(getXaiApiKey()),
   hasOllama: isOllamaAvailable,
 };
@@ -38,14 +36,7 @@ export async function extractTitlesFromImage(
     }
   }
 
-  try {
-    return {
-      titles: await providers.tesseract(params),
-      engine: "tesseract",
-      warning: warnings.length ? warnings.join(" ") : undefined,
-    };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Unknown error";
-    throw new Error([...warnings, `Tesseract OCR failed: ${message}`].join(" "), { cause: error });
-  }
+  throw new Error(warnings.length
+    ? warnings.join(" ")
+    : "No vision engine available. Configure XAI_API_KEY for Grok Vision or start Ollama with a vision model.");
 }

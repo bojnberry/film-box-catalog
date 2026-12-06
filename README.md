@@ -6,14 +6,13 @@ Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles, confirm them
 
 1. **Grok Vision (xAI API)** when `XAI_API_KEY` is set — best for angled spines  
 2. **Ollama** if a local daemon is running (e.g. `llava`) — free, fully on your Mac  
-3. **Tesseract OCR** otherwise — no setup, but weaker on shelves  
 
 > ChatGPT / Grok chat / Copilot subscriptions are **not** API keys. For Grok Vision you need a key from [console.x.ai](https://console.x.ai).
 
 ## Features
 
 - Upload a shelf photo (JPEG, PNG, WebP, GIF)
-- Grok, Ollama, or Tesseract extracts candidate titles + media format
+- Grok or Ollama extracts candidate titles + media format
 - Review detected titles against the library, accept specific copies, or export the comparison as CSV
 - Searchable SQLite library with format, genre, tag, and ownership filters
 - Persistent sorting, independent row selection, and bulk edits
@@ -53,10 +52,6 @@ ollama serve   # if it is not already running
 ```
 
 No key needed. The app detects `http://127.0.0.1:11434` automatically.
-
-### Option C — Tesseract only
-
-Do nothing extra. Expect more cleanup on the confirm screen.
 
 ### Environment
 
