@@ -31,6 +31,36 @@ Copy and title rules:
 - Prefer the main theatrical title (not studio names, ratings, barcodes, or the words DVD/Blu-ray/VHS themselves).
 - If there are no distinguishable cases or tapes, return {"shelfFormat":"unknown","visibleCopies":0,"titles":[]}.`;
 
+const CASE_COUNT_PROMPT = `Count the physical movie cases or tapes visible in this photo.
+Ignore all text, artwork, and apparent movie titles. Use the physical edges and seams to distinguish cases.
+Work across each shelf from left to right. Count every distinguishable case once, including thin cases and cases with unreadable or repeated titles.
+Do not count dividers, gaps, or hidden items. If you cannot make a defensible count, use null.
+Return only JSON: {"visibleCopies": <integer or null>}.`;
+
+function addUnidentifiedCopies(titles: ScannedTitle[], count: unknown): ScannedTitle[] {
+  if (typeof count !== "number" || !Number.isInteger(count) || count <= titles.length || count > 250) {
+    return titles;
+  }
+  return [
+    ...titles,
+    ...Array.from({ length: count - titles.length }, (): ScannedTitle => ({ title: "", format: "unknown" })),
+  ];
+}
+
+export async function scanWithCaseCount(
+  request: (prompt: string, timeoutMs?: number) => Promise<string>,
+): Promise<ScannedTitle[]> {
+  const [recognized, visibleCopies] = await Promise.all([
+    request(SCAN_PROMPT),
+    request(CASE_COUNT_PROMPT, 30_000).then((content) => {
+      const json = content.match(/\{[^{}]*\}/)?.[0];
+      if (!json) return null;
+      return JSON.parse(json)?.visibleCopies as unknown;
+    }).catch(() => null),
+  ]);
+  return addUnidentifiedCopies(parseTitles(recognized), visibleCopies);
+}
+
 function parseTitleItem(item: unknown): ScannedTitle | null {
   if (typeof item === "string") {
     const title = item.trim();
@@ -69,12 +99,7 @@ export function parseTitles(content: string): ScannedTitle[] {
           : null;
       if (list) {
         const shelfFormat = parseMediaFormat(parsed.shelfFormat);
-        const titles = parseRows(list);
-        const count = parsed.visibleCopies;
-        // Honor a separately reported count without allocating unbounded model output.
-        if (typeof count === "number" && Number.isInteger(count) && count <= 250) {
-          while (titles.length < count) titles.push({ title: "", format: "unknown" });
-        }
+        const titles = addUnidentifiedCopies(parseRows(list), parsed.visibleCopies);
         return applyFormatHints(titles, {
           shelfFormat: shelfFormat === "unknown" ? null : shelfFormat,
           rawText: trimmed,
@@ -168,24 +193,25 @@ export async function extractTitlesWithGrok(params: {
   }
 
   try {
-    const response = await client.chat.completions.create({
-      model,
-      temperature: 0,
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "image_url",
-              image_url: { url: dataUrl, detail: "high" },
-            },
-            { type: "text", text: SCAN_PROMPT },
-          ],
-        },
-      ],
+    return await scanWithCaseCount(async (prompt, timeout) => {
+      const response = await client.chat.completions.create({
+        model,
+        temperature: 0,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "image_url",
+                image_url: { url: dataUrl, detail: "high" },
+              },
+              { type: "text", text: prompt },
+            ],
+          },
+        ],
+      }, timeout ? { timeout, maxRetries: 0 } : undefined);
+      return response.choices[0]?.message?.content ?? "";
     });
-
-    return parseTitles(response.choices[0]?.message?.content ?? "[]");
   } catch (error) {
     throw new Error(formatXaiError(error));
   }

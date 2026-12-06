@@ -33,3 +33,25 @@ test("OCR keeps in-pass repeat titles without multiplying reads across orientati
   assert.deepEqual(mergeOcrPasses([first, second, first]).map(({ title }) => title),
     ["Twister", "Ocean’s Eleven", "Twister", "Ocean’s Eleven"]);
 });
+
+test("an independent case count adds a blank when recognition misses a whole case", async () => {
+  const { scanWithCaseCount } = jiti("../src/lib/vision.ts");
+  const recognized = JSON.stringify({
+    visibleCopies: 25,
+    titles: Array.from({ length: 25 }, (_, index) => ({ title: `Movie ${index + 1}`, format: "dvd" })),
+  });
+  const entries = await scanWithCaseCount(async (_, timeout) =>
+    timeout ? '{"visibleCopies":26}' : recognized,
+  );
+  assert.equal(entries.length, 26);
+  assert.deepEqual(entries.at(-1), { title: "", format: "unknown" });
+  assert.equal(entries[24].title, "Movie 25");
+
+  for (const count of ['{"visibleCopies":24}', '{"visibleCopies":null}', '{"visibleCopies":999}', "malformed"]) {
+    assert.equal((await scanWithCaseCount(async (_, timeout) => timeout ? count : recognized)).length, 25);
+  }
+  assert.equal((await scanWithCaseCount(async (_, timeout) => {
+    if (timeout) throw new Error("count request timed out");
+    return recognized;
+  })).length, 25);
+});
