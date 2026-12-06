@@ -49,6 +49,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [tagDraft, setTagDraft] = useState("");
   const [watchedDate, setWatchedDate] = useState("");
 
@@ -61,6 +62,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
       if (!res.ok) throw new Error(data.error || "Could not load movie.");
       if (!data.movie) throw new Error("Movie not found.");
       setMovie(data.movie);
+      setTitleDraft(null);
       setWatchedDate(toDateInputValue(data.movie.watchedAt));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load movie.");
@@ -84,6 +86,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
       if (!data) return;
       if (data.movie) {
         setMovie(data.movie);
+        if (typeof body.title === "string") setTitleDraft(null);
         setWatchedDate(toDateInputValue(data.movie.watchedAt));
       }
     } catch (err) {
@@ -172,6 +175,26 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
       ) : null}
 
       <section className="animate-fade-up-delay space-y-6 rounded-2xl border border-border bg-card/70 p-5 sm:p-6">
+        <form className="space-y-2" onSubmit={(event) => {
+          event.preventDefault();
+          const title = titleDraft?.trim();
+          if (!saving && title && title !== movie.title) void patch({ title });
+        }}>
+          <label htmlFor="copy-title" className="text-sm text-muted-foreground">Title</label>
+          <div className="flex flex-wrap gap-2">
+            <Input
+              id="copy-title"
+              className="h-10 min-w-48 flex-1 border-input bg-background"
+              value={titleDraft ?? movie.title}
+              onChange={(event) => setTitleDraft(event.target.value)}
+              disabled={saving}
+              required
+            />
+            <Button type="submit" disabled={saving || !titleDraft?.trim() || titleDraft.trim() === movie.title}>
+              Save title
+            </Button>
+          </div>
+        </form>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-2 text-sm">
             <span className="text-muted-foreground">Format</span>

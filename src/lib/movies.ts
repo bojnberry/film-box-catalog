@@ -367,6 +367,7 @@ export async function enrichMovieFromImdb(
 }
 
 export type MoviePatch = {
+  title?: string;
   format?: MediaFormat;
   watched?: boolean;
   watchedAt?: string | null;
@@ -383,6 +384,14 @@ export function updateMovie(
   if (!current) return null;
 
   const updates: Partial<Movie> = {};
+
+  if (patch.title !== undefined) {
+    const title = patch.title.trim();
+    const normalizedTitle = normalizeTitle(title);
+    if (!normalizedTitle) return null;
+    updates.title = title;
+    updates.normalizedTitle = normalizedTitle;
+  }
 
   if (patch.format !== undefined) {
     if (!isMediaFormat(patch.format)) return null;
