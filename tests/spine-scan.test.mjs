@@ -102,3 +102,19 @@ test("shelf sections preserve width and cover a rotated stack from top to bottom
   }));
   assert.deepEqual(sizes, Array.from({ length: 3 }, () => ({ width: 12, height: 4 })));
 });
+
+test("section scans cap provider waits and retain ordered results when a section times out", async () => {
+  const { scanShelfSections } = jiti("../src/lib/scan-sections.ts");
+  const buffer = await sharp({ create: { width: 12, height: 12, channels: 3, background: "white" } })
+    .png().toBuffer();
+  let calls = 0;
+  const result = await scanShelfSections(buffer, false, async ({ timeoutCapMs }) => {
+    assert.equal(timeoutCapMs, 60_000);
+    const section = ++calls;
+    if (section === 2) throw new Error("Timed out");
+    return [{ title: `Film ${section}`, format: "dvd" }];
+  });
+  assert.equal(calls, 3);
+  assert.deepEqual(result.titles.map(({ title }) => title), ["Film 1", "Film 3"]);
+  assert.match(result.warning, /section 2 of 3/);
+});

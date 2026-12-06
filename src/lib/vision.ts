@@ -156,6 +156,7 @@ export async function extractTitlesWithGrok(params: {
   buffer: Buffer;
   mimeType: string;
   instruction?: string;
+  timeoutCapMs?: number;
 }): Promise<ScannedTitle[]> {
   const apiKey = getXaiApiKey();
   if (!apiKey) {
@@ -164,7 +165,7 @@ export async function extractTitlesWithGrok(params: {
 
   const model = process.env.XAI_VISION_MODEL?.trim() || "grok-4.7";
 
-  const timeout = grokTimeoutMs();
+  const timeout = Math.min(grokTimeoutMs(), params.timeoutCapMs ?? Infinity);
   const client = new OpenAI({
     apiKey,
     baseURL: "https://api.x.ai/v1",

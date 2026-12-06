@@ -18,15 +18,19 @@ export async function shelfSections(buffer: Buffer, turnOver: boolean): Promise<
   }));
 }
 
-export async function scanShelfSections(buffer: Buffer, turnOver: boolean) {
+export async function scanShelfSections(
+  buffer: Buffer,
+  turnOver: boolean,
+  scan = extractTitlesWithGrok,
+) {
   const sections = await shelfSections(buffer, turnOver);
   const results = await Promise.allSettled(sections.map((image, index) => {
     const margin = [
       index > 0 && "the top 11%",
       index < sections.length - 1 && "the bottom 11%",
     ].filter(Boolean).join(" and ");
-    return extractTitlesWithGrok({
-      buffer: image, mimeType: "image/jpeg",
+    return scan({
+      buffer: image, mimeType: "image/jpeg", timeoutCapMs: 60_000,
       instruction: margin
         ? `This is one section of an image. Ignore cases whose vertical center is in ${margin} of this section. Those belong to adjacent sections. Read the other spines from top to bottom. Include each distinct physical case once.`
         : "Read the horizontal spines from top to bottom.",

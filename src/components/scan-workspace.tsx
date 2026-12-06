@@ -21,12 +21,15 @@ function formatCounts(counts: FormatCounts) {
     .map((format) => `${counts[format]} ${FORMAT_LABELS[format]}`).join(" · ");
 }
 
+type ScanMode = "whole" | "sections" | "rotated-sections";
+
 type ScanState = "idle" | "scanning" | "review" | "saving" | "saved";
 
 export function ScanWorkspace() {
   const { confirm, dialog } = useOperationConfirmation();
   const scanFile = useRef<File | null>(null);
-  const [turnedOver, setTurnedOver] = useState(false);
+  const [scanMode, setScanMode] = useState<ScanMode>("whole");
+  const [activeScanMode, setActiveScanMode] = useState<ScanMode>("whole");
   const inputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [entries, setEntries] = useState<ReviewEntry[]>([]);
@@ -102,7 +105,7 @@ export function ScanWorkspace() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(null);
     scanFile.current = null;
-    setTurnedOver(false);
+    setActiveScanMode("whole");
     if (inputRef.current) inputRef.current.value = "";
     setError(null);
     setEntries([]);
@@ -112,25 +115,25 @@ export function ScanWorkspace() {
     setSaveMessage(null);
   }
 
-  async function handleFile(file: File | undefined, strategy?: "sections" | "rotated-sections") {
+  async function handleFile(file?: File, mode = scanMode, retry = false) {
     if (!file || busy.current) return;
     busy.current = true;
     setError(null);
     setSaveMessage(null);
     setWarning(null);
-    if (!strategy) {
+    if (!retry) {
       setEngine(null);
       setEntries([]);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl(URL.createObjectURL(file));
       scanFile.current = file;
     }
-    setTurnedOver(strategy === "rotated-sections");
+    setActiveScanMode(mode);
     setState("scanning");
 
     const formData = new FormData();
     formData.append("image", file);
-    if (strategy) formData.append("strategy", strategy);
+    if (mode !== "whole") formData.append("strategy", mode);
 
     try {
       const res = await fetch("/api/scan", { method: "POST", body: formData });
@@ -154,7 +157,7 @@ export function ScanWorkspace() {
       setState("review");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Scan failed.");
-      setState(strategy && entries.length ? "review" : "idle");
+      setState(retry && entries.length ? "review" : "idle");
     } finally {
       busy.current = false;
     }
@@ -236,6 +239,20 @@ export function ScanWorkspace() {
         </p>
       </section>
 
+      <label className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        Scan mode
+        <select
+          className="rounded-md border border-input bg-card px-2 py-2 text-foreground"
+          value={scanMode}
+          disabled={state === "scanning" || state === "saving"}
+          onChange={(event) => setScanMode(event.target.value as ScanMode)}
+        >
+          <option value="whole">Whole photo</option>
+          <option value="sections">Grok sections for dense stacks</option>
+          <option value="rotated-sections">Grok sections, rotated 180°</option>
+        </select>
+      </label>
+
       <section
         className="animate-fade-up-delay group relative overflow-hidden rounded-2xl border border-border bg-card/80 shadow-[0_24px_80px_var(--tw-shadow-color)] shadow-scrim/35 backdrop-blur-sm"
         onDragOver={(e) => e.preventDefault()}
@@ -256,7 +273,7 @@ export function ScanWorkspace() {
             <img
               src={previewUrl}
               alt="Uploaded movie boxes"
-              className={`absolute inset-0 h-full w-full object-cover opacity-40 transition-opacity group-hover:opacity-50 ${turnedOver ? "rotate-180" : ""}`}
+              className={`absolute inset-0 h-full w-full object-cover opacity-40 transition-opacity group-hover:opacity-50 ${activeScanMode === "rotated-sections" ? "rotate-180" : ""}`}
             />
           ) : null}
           <div className="relative z-10 flex flex-col items-center gap-3">
@@ -266,7 +283,7 @@ export function ScanWorkspace() {
               <Upload className="size-10 text-primary" />
             )}
             <span className="font-[family-name:var(--font-display)] text-xl tracking-[0.12em] text-foreground uppercase">
-              {state === "scanning" ? "Reading titles…" : "Upload shelf photo"}
+              {state === "scanning" ? (activeScanMode === "whole" ? "Reading titles…" : "Scanning sections…") : "Upload shelf photo"}
             </span>
             <span className="max-w-sm text-sm text-muted-foreground">
               JPEG, PNG, WebP, or GIF — up to 12MB.
@@ -303,11 +320,11 @@ export function ScanWorkspace() {
       {previewUrl && !acceptedCount && (state === "review" || state === "idle") && (
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline"
-            onClick={() => void handleFile(scanFile.current ?? undefined, "sections")}>
+            onClick={() => void handleFile(scanFile.current ?? undefined, "sections", true)}>
             Retry with Grok in sections
           </Button>
           <Button type="button" variant="outline"
-            onClick={() => void handleFile(scanFile.current ?? undefined, "rotated-sections")}>
+            onClick={() => void handleFile(scanFile.current ?? undefined, "rotated-sections", true)}>
             Rotate 180° and retry in sections
           </Button>
         </div>
