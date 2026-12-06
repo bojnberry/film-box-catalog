@@ -1,5 +1,6 @@
 import { serializeCsv } from "./csv";
 import { restoreCsvText } from "./csv-escaping";
+import { EDITION_FIELDS, type EditionDetails } from "./edition";
 import { FORMAT_LABELS, MEDIA_FORMATS } from "./format";
 import { normalizeTitle } from "./normalize";
 import type { Movie } from "./schema";
@@ -18,8 +19,9 @@ export function libraryCsv(movies: MovieListItem[]): string {
     movie.watched ? "Yes" : "No", movie.watchedAt?.toISOString() ?? null,
     movie.genres.join("; "), movie.tags.join("; "), movie.imdbId, movie.imdbUrl,
     movie.source, movie.createdAt.toISOString(), JSON.stringify(movie.genres), JSON.stringify(movie.tags),
+    ...EDITION_FIELDS.map(([key]) => movie[key]),
   ]);
-  return serializeCsv([...headers, ...labelHeaders], rows);
+  return serializeCsv([...headers, ...labelHeaders, ...EDITION_FIELDS.map(([, , label]) => label)], rows);
 }
 
 
@@ -126,8 +128,11 @@ export function parseLibraryCsv(text: string): LibraryCsvCopy[] {
       return values;
     }
 
+    const edition = Object.fromEntries(EDITION_FIELDS.map(([key, , label]) =>
+      [key, cell(label).trim() || null],
+    )) as EditionDetails;
     return {
-      id, title, normalizedTitle, format, source, imdbId,
+      ...edition, id, title, normalizedTitle, format, source, imdbId,
       year: cell("Release year") || null,
       watched: watched === "yes",
       watchedAt: cell("Watched at (UTC)") ? date("Watched at (UTC)") : null,

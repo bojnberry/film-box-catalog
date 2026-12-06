@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
+import { EDITION_FIELDS } from "./edition";
 import * as schema from "./schema";
 
 const defaultPath = path.join(process.cwd(), "data", "movies.db");
@@ -58,6 +59,10 @@ function migrate(sqlite: InstanceType<typeof Database>) {
   }
   if (!afterFormat.has("year")) {
     sqlite.exec(`ALTER TABLE movies ADD COLUMN year TEXT`);
+  }
+
+  for (const [, column] of EDITION_FIELDS) {
+    if (!afterFormat.has(column)) sqlite.exec(`ALTER TABLE movies ADD COLUMN ${column} TEXT`);
   }
 
   sqlite.exec(`

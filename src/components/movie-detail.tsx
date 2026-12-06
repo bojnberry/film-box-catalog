@@ -8,9 +8,10 @@ import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { confirmedRequest } from "@/lib/confirmed-request";
+import { EDITION_FIELDS, type EditionDetails } from "@/lib/edition";
 import { FORMAT_LABELS, type MediaFormat } from "@/lib/format";
 
-type MovieDetail = {
+type MovieDetail = EditionDetails & {
   id: number;
   title: string;
   format: MediaFormat;
@@ -49,6 +50,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editionDraft, setEditionDraft] = useState<Partial<EditionDetails>>({});
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [tagDraft, setTagDraft] = useState("");
   const [watchedDate, setWatchedDate] = useState("");
@@ -63,6 +65,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
       if (!data.movie) throw new Error("Movie not found.");
       setMovie(data.movie);
       setTitleDraft(null);
+      setEditionDraft({});
       setWatchedDate(toDateInputValue(data.movie.watchedAt));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load movie.");
@@ -87,6 +90,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
       if (data.movie) {
         setMovie(data.movie);
         if (typeof body.title === "string") setTitleDraft(null);
+        if (EDITION_FIELDS.some(([key]) => key in body)) setEditionDraft({});
         setWatchedDate(toDateInputValue(data.movie.watchedAt));
       }
     } catch (err) {
@@ -194,6 +198,38 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
               Save title
             </Button>
           </div>
+        </form>
+        <form className="space-y-3 border-t border-border pt-4" onSubmit={(event) => {
+          event.preventDefault();
+          if (!saving && Object.keys(editionDraft).length) void patch(editionDraft);
+        }}>
+          <h2 className="font-semibold text-foreground">Edition details</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {EDITION_FIELDS.map(([key, , label]) => {
+              const value = editionDraft[key] ?? movie[key] ?? "";
+              return (
+                <label key={key} className={`space-y-1 text-sm text-muted-foreground ${key === "editionNotes" ? "sm:col-span-2" : ""}`}>
+                  <span>{label}</span>
+                  {key === "editionNotes" ? (
+                    <textarea
+                      className="block min-h-20 w-full rounded-lg border border-input bg-background p-2 text-foreground"
+                      value={value}
+                      disabled={saving}
+                      onChange={(event) => setEditionDraft({ ...editionDraft, [key]: event.target.value })}
+                    />
+                  ) : (
+                    <Input
+                      className="h-10 border-input bg-background text-foreground"
+                      value={value}
+                      disabled={saving}
+                      onChange={(event) => setEditionDraft({ ...editionDraft, [key]: event.target.value })}
+                    />
+                  )}
+                </label>
+              );
+            })}
+          </div>
+          <Button type="submit" disabled={saving || !Object.keys(editionDraft).length}>Save edition details</Button>
         </form>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-2 text-sm">

@@ -86,6 +86,14 @@ possible matches and shows their counts separately. The multiple-format
 filter counts confirmed matches in known formats. See [AGENTS.md](AGENTS.md) for the
 WAL-safe backup and restore procedure and isolated development setup.
 
+## Physical editions
+
+Open a copy and add optional edition details: distributor, edition name,
+barcode, catalogue number, region, and notes. Library search includes all
+six fields. Enter barcodes as text to preserve leading zeroes. Edition details
+belong to each copy and are included in CSV export and restore. Older exports
+can still be imported and leave the new fields blank.
+
 ## CSV backup and restore
 
 In Library, use **Export library as CSV** to save the collection and

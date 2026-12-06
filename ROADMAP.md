@@ -27,9 +27,24 @@ reliable runtime metadata becomes available.
 
 ## V3 — Collector's Intelligence
 
-Explore distributor recognition (including Criterion, Arrow, and Vinegar
-Syndrome), editions and pressings, limited editions and packaging,
-international releases and region codes, barcode and catalogue recognition,
-out-of-print and potential rarity detection, and resale estimates based on
-reliable comparable sales. Explore collection audits, auction lot analysis,
-and acquisition valuation.
+### V3.1 — Edition cataloguing
+
+Record optional distributor, edition name, barcode, catalogue number, region,
+and notes on each physical copy. Edit them from the copy detail page, search
+them from the Library, and retain them when exporting and restoring CSV.
+
+### V3.2 — Assisted edition identification
+
+Use covers, spines, and barcodes to suggest editions, distributors such as
+Criterion, Arrow, and Vinegar Syndrome, pressings, packaging, and regions.
+Show the evidence in Scan Review and flag uncertain suggestions.
+
+### V3.3 — Collectibility research
+
+Record sourced, dated evidence of limited releases, out-of-print status, and
+possible scarcity. Support collection audits.
+
+### V3.4 — Valuation and auction lots
+
+Show comparable sold listings and resale ranges where evidence supports the
+edition match. Extend the analysis to auction lots and acquisition valuation.

@@ -1,3 +1,4 @@
+import { EDITION_FIELDS, type EditionDetails } from "@/lib/edition";
 import { normalizeTitle } from "@/lib/normalize";
 import { NextResponse } from "next/server";
 import { requireViewer } from "@/lib/auth";
@@ -64,7 +65,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Invalid movie id." }, { status: 400 });
     }
 
-    const body = (await request.json()) as {
+    const body = (await request.json()) as Partial<Record<keyof EditionDetails, unknown>> & {
       title?: unknown;
       format?: unknown;
       watched?: unknown;
@@ -120,7 +121,18 @@ export async function PATCH(
       );
     }
 
+    const edition: Partial<EditionDetails> = {};
+    for (const [key, , label] of EDITION_FIELDS) {
+      const value = body[key];
+      if (value === undefined) continue;
+      if (value !== null && typeof value !== "string") {
+        return NextResponse.json({ error: `${label} must be text or null.` }, { status: 400 });
+      }
+      edition[key] = value;
+    }
+
     const result = patchMovie(id, {
+      ...edition,
       title,
       format: isMediaFormat(body.format) ? body.format : undefined,
       watched: typeof body.watched === "boolean" ? body.watched : undefined,
