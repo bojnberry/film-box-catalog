@@ -1,5 +1,5 @@
 import type { ScannedTitle } from "./scan-types";
-import { parseTitles, SCAN_PROMPT, toVisionJpeg } from "./vision";
+import { parseTitles, SCAN_PROMPT } from "./vision";
 
 function ollamaBaseUrl(): string {
   return (
@@ -29,8 +29,7 @@ export async function extractTitlesWithOllama(params: {
   buffer: Buffer;
 }): Promise<ScannedTitle[]> {
   const model = getOllamaModel();
-  const jpeg = await toVisionJpeg(params.buffer);
-  const images = [jpeg.toString("base64")];
+  const images = [params.buffer.toString("base64")];
 
   const res = await fetch(`${ollamaBaseUrl()}/api/chat`, {
     method: "POST",
@@ -38,25 +37,19 @@ export async function extractTitlesWithOllama(params: {
     body: JSON.stringify({
       model,
       stream: false,
-      options: { temperature: 0 },
       messages: [
         {
           role: "user",
-          content: `${SCAN_PROMPT}
-
-For this scan, only enter a title if some lettering on that specific case supports it. Artwork alone is not enough. Leave the title empty rather than substituting a similar movie or guessing from neighboring cases.`,
+          content: SCAN_PROMPT,
           images,
         },
       ],
     }),
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(120_000),
   });
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    if (res.status === 404 && /model .*not found/i.test(body)) {
-      throw new Error(`Model "${model}" is missing. Restore it with ollama pull ${model}.`);
-    }
     throw new Error(
       `Ollama request failed (${res.status}). Is model "${model}" installed? ${body.slice(0, 200)}`,
     );
@@ -65,5 +58,5 @@ For this scan, only enter a title if some lettering on that specific case suppor
   const data = (await res.json()) as {
     message?: { content?: string };
   };
-  return parseTitles(data.message?.content ?? "").map((row) => ({ ...row, needsReview: true }));
+  return parseTitles(data.message?.content ?? "[]");
 }

@@ -9,7 +9,7 @@ const lanOrigins = Object.values(networkInterfaces()).flatMap((interfaces) =>
 );
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["better-sqlite3", "sharp"],
+  serverExternalPackages: ["better-sqlite3", "tesseract.js", "sharp"],
   allowedDevOrigins: ["127.0.0.1", "localhost", ...lanOrigins],
   turbopack: {
     rules: {

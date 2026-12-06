@@ -6,16 +6,14 @@ Photograph DVD/Blu-ray boxes or shelf spines, extract movie titles, confirm them
 
 1. **Grok Vision (xAI API)** when `XAI_API_KEY` is set — best for angled spines  
 2. **Ollama** if a local daemon is running (e.g. `llava`) — free, fully on your Mac  
+3. **Tesseract OCR** otherwise — no setup, but weaker on shelves  
 
 > ChatGPT / Grok chat / Copilot subscriptions are **not** API keys. For Grok Vision you need a key from [console.x.ai](https://console.x.ai).
-
-Phone photos are rotated upright and resized to at most 1800 pixels on the
-long edge before either vision engine receives them.
 
 ## Features
 
 - Upload a shelf photo (JPEG, PNG, WebP, GIF)
-- Grok or Ollama extracts candidate titles + media format
+- Grok, Ollama, or Tesseract extracts candidate titles + media format
 - Review detected titles against the library, accept specific copies, or export the comparison as CSV
 - Searchable SQLite library with format, genre, tag, and ownership filters
 - Persistent sorting, independent row selection, and bulk edits
@@ -56,6 +54,10 @@ ollama serve   # if it is not already running
 
 No key needed. The app detects `http://127.0.0.1:11434` automatically.
 
+### Option C — Tesseract only
+
+Do nothing extra. Expect more cleanup on the confirm screen.
+
 ### Environment
 
 | Variable | Required | Description |
@@ -63,7 +65,6 @@ No key needed. The app detects `http://127.0.0.1:11434` automatically.
 | `XAI_API_KEY` | Recommended | xAI API key for Grok Vision |
 | `GROK_API_KEY` | No | Alias for `XAI_API_KEY` |
 | `XAI_VISION_MODEL` | No | Default `grok-4.7` |
-| `XAI_VISION_TIMEOUT_MS` | No | Time limit for a single Grok image request. Defaults to 180000 (180 seconds). |
 | `OLLAMA_BASE_URL` | No | Default `http://127.0.0.1:11434` |
 | `OLLAMA_VISION_MODEL` | No | Default `llava` |
 | `OMDB_API_KEY` | Recommended | Free key from [omdbapi.com](https://www.omdbapi.com/apikey.aspx) for IMDb + genres |

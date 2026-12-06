@@ -1,42 +1,39 @@
 import { extractTitlesWithOllama, isOllamaAvailable } from "./ollama";
+import { extractTitlesWithTesseract } from "./ocr";
 import type { ScannedTitle } from "./scan-types";
 import { extractTitlesWithGrok, getXaiApiKey } from "./vision";
 
-export type ScanEngine = "grok" | "ollama";
+export type ScanEngine = "grok" | "ollama" | "tesseract";
 
-const engines = {
-  grok: extractTitlesWithGrok,
-  ollama: extractTitlesWithOllama,
-  hasGrok: () => Boolean(getXaiApiKey()),
-  hasOllama: isOllamaAvailable,
-};
-
-export async function extractTitlesFromImage(
-  params: { buffer: Buffer; mimeType: string },
-  providers = engines,
-): Promise<{ titles: ScannedTitle[]; engine: ScanEngine; warning?: string }> {
-  const warnings: string[] = [];
-  if (providers.hasGrok()) {
+export async function extractTitlesFromImage(params: {
+  buffer: Buffer;
+  mimeType: string;
+}): Promise<{
+  titles: ScannedTitle[];
+  engine: ScanEngine;
+  warning?: string;
+}> {
+  if (getXaiApiKey()) {
     try {
-      return { titles: await providers.grok(params), engine: "grok" };
+      const titles = await extractTitlesWithGrok(params);
+      return { titles, engine: "grok" };
     } catch (error) {
-      warnings.push(`Grok Vision failed${error instanceof Error ? `: ${error.message}` : "."}`);
+      const warning =
+        error instanceof Error ? error.message : "Grok Vision failed.";
+      if (await isOllamaAvailable()) {
+        const titles = await extractTitlesWithOllama({ buffer: params.buffer });
+        return { titles, engine: "ollama", warning };
+      }
+      const titles = await extractTitlesWithTesseract({ buffer: params.buffer });
+      return { titles, engine: "tesseract", warning };
     }
   }
 
-  if (await providers.hasOllama()) {
-    try {
-      return {
-        titles: await providers.ollama(params),
-        engine: "ollama",
-        warning: warnings.length ? warnings.join(" ") : undefined,
-      };
-    } catch (error) {
-      warnings.push(`Ollama failed${error instanceof Error ? `: ${error.message}` : "."}`);
-    }
+  if (await isOllamaAvailable()) {
+    const titles = await extractTitlesWithOllama({ buffer: params.buffer });
+    return { titles, engine: "ollama" };
   }
 
-  throw new Error(warnings.length
-    ? warnings.join(" ")
-    : "No vision engine available. Configure XAI_API_KEY for Grok Vision or start Ollama with a vision model.");
+  const titles = await extractTitlesWithTesseract({ buffer: params.buffer });
+  return { titles, engine: "tesseract" };
 }

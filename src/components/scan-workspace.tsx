@@ -11,7 +11,6 @@ import { confirmedRequest } from "@/lib/confirmed-request";
 import { FORMAT_LABELS, MEDIA_FORMATS, type MediaFormat } from "@/lib/format";
 import { REVIEW_LABELS, scanReviewCsv, type ScanComparison } from "@/lib/scan-review";
 import type { FormatCounts } from "@/lib/ownership";
-import type { ScanEngine } from "@/lib/extract";
 import type { ScannedTitle } from "@/lib/scan-types";
 
 type ReviewEntry = ScannedTitle & { id: number; accepted: boolean };
@@ -21,21 +20,18 @@ function formatCounts(counts: FormatCounts) {
     .map((format) => `${counts[format]} ${FORMAT_LABELS[format]}`).join(" · ");
 }
 
-type ScanMode = "whole" | "sections" | "rotated-sections";
-
 type ScanState = "idle" | "scanning" | "review" | "saving" | "saved";
 
 export function ScanWorkspace() {
   const { confirm, dialog } = useOperationConfirmation();
-  const scanFile = useRef<File | null>(null);
-  const [scanMode, setScanMode] = useState<ScanMode>("whole");
-  const [activeScanMode, setActiveScanMode] = useState<ScanMode>("whole");
   const inputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [entries, setEntries] = useState<ReviewEntry[]>([]);
   const [state, setState] = useState<ScanState>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [engine, setEngine] = useState<ScanEngine | null>(null);
+  const [engine, setEngine] = useState<"grok" | "ollama" | "tesseract" | null>(
+    null,
+  );
   const [warning, setWarning] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const nextId = useRef(0);
@@ -45,8 +41,6 @@ export function ScanWorkspace() {
   const comparisons = review?.key === comparisonKey ? review.comparisons : undefined;
   const comparisonError = review?.key === comparisonKey ? review.error : undefined;
   const editable = state === "review";
-  const questionableCount = entries.filter((entry) => entry.needsReview && entry.title.trim() && !entry.accepted).length;
-  const untitledCount = entries.filter((entry) => !entry.title.trim()).length;
   const acceptedCount = entries.filter((entry) => entry.accepted && entry.title.trim()).length;
   const canCompare = state === "review" || state === "saving" || state === "saved";
 
@@ -83,7 +77,7 @@ export function ScanWorkspace() {
 
   function acceptEntries(predicate: (entry: ReviewEntry, index: number) => boolean) {
     setEntries((previous) => previous.map((entry, index) => ({
-      ...entry, accepted: Boolean(entry.title.trim()) && !entry.needsReview && predicate(entry, index),
+      ...entry, accepted: Boolean(entry.title.trim()) && predicate(entry, index),
     })));
   }
 
@@ -104,8 +98,6 @@ export function ScanWorkspace() {
     if (busy.current) return;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(null);
-    scanFile.current = null;
-    setActiveScanMode("whole");
     if (inputRef.current) inputRef.current.value = "";
     setError(null);
     setEntries([]);
@@ -115,31 +107,26 @@ export function ScanWorkspace() {
     setSaveMessage(null);
   }
 
-  async function handleFile(file?: File, mode = scanMode, retry = false) {
+  async function handleFile(file: File | undefined) {
     if (!file || busy.current) return;
     busy.current = true;
     setError(null);
     setSaveMessage(null);
+    setEngine(null);
     setWarning(null);
-    if (!retry) {
-      setEngine(null);
-      setEntries([]);
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(URL.createObjectURL(file));
-      scanFile.current = file;
-    }
-    setActiveScanMode(mode);
+
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(URL.createObjectURL(file));
     setState("scanning");
 
     const formData = new FormData();
     formData.append("image", file);
-    if (mode !== "whole") formData.append("strategy", mode);
 
     try {
       const res = await fetch("/api/scan", { method: "POST", body: formData });
       const data = (await res.json()) as {
         titles?: ScannedTitle[];
-        engine?: ScanEngine;
+        engine?: "grok" | "ollama" | "tesseract";
         warning?: string;
         error?: string;
       };
@@ -152,12 +139,12 @@ export function ScanWorkspace() {
       setEntries(
         (next.length ? next : [{ title: "", format: "unknown" as const }]).map(newEntry),
       );
-      setEngine(data.engine ?? null);
+      setEngine(data.engine ?? "tesseract");
       setWarning(data.warning ?? null);
       setState("review");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Scan failed.");
-      setState(retry && entries.length ? "review" : "idle");
+      setState("idle");
     } finally {
       busy.current = false;
     }
@@ -165,7 +152,7 @@ export function ScanWorkspace() {
 
   function updateTitle(index: number, value: string) {
     setEntries((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, title: value, accepted: false, needsReview: false } : row)),
+      prev.map((row, i) => (i === index ? { ...row, title: value, accepted: false } : row)),
     );
   }
 
@@ -234,24 +221,10 @@ export function ScanWorkspace() {
         </h1>
         <p className="mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
           Drop a photo of movie boxes or spines. Prefers Grok Vision (xAI API),
-          then local Ollama if running. Review the scan and
+          then local Ollama if running, otherwise Tesseract. Review scan and
           mark DVD / Blu-ray / VHS, then save.
         </p>
       </section>
-
-      <label className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        Scan mode
-        <select
-          className="rounded-md border border-input bg-card px-2 py-2 text-foreground"
-          value={scanMode}
-          disabled={state === "scanning" || state === "saving"}
-          onChange={(event) => setScanMode(event.target.value as ScanMode)}
-        >
-          <option value="whole">Whole photo</option>
-          <option value="sections">Grok sections for dense stacks</option>
-          <option value="rotated-sections">Grok sections, rotated 180°</option>
-        </select>
-      </label>
 
       <section
         className="animate-fade-up-delay group relative overflow-hidden rounded-2xl border border-border bg-card/80 shadow-[0_24px_80px_var(--tw-shadow-color)] shadow-scrim/35 backdrop-blur-sm"
@@ -273,7 +246,7 @@ export function ScanWorkspace() {
             <img
               src={previewUrl}
               alt="Uploaded movie boxes"
-              className={`absolute inset-0 h-full w-full object-cover opacity-40 transition-opacity group-hover:opacity-50 ${activeScanMode === "rotated-sections" ? "rotate-180" : ""}`}
+              className="absolute inset-0 h-full w-full object-cover opacity-40 transition-opacity group-hover:opacity-50"
             />
           ) : null}
           <div className="relative z-10 flex flex-col items-center gap-3">
@@ -283,10 +256,11 @@ export function ScanWorkspace() {
               <Upload className="size-10 text-primary" />
             )}
             <span className="font-[family-name:var(--font-display)] text-xl tracking-[0.12em] text-foreground uppercase">
-              {state === "scanning" ? (activeScanMode === "whole" ? "Reading titles…" : "Scanning sections…") : "Upload shelf photo"}
+              {state === "scanning" ? "Reading titles…" : "Upload shelf photo"}
             </span>
             <span className="max-w-sm text-sm text-muted-foreground">
-              JPEG, PNG, WebP, or GIF — up to 12MB.
+              JPEG, PNG, WebP, or GIF — up to 12MB. Offline OCR may take longer
+              on the first run.
             </span>
           </div>
         </button>
@@ -313,22 +287,9 @@ export function ScanWorkspace() {
           role="status"
           className="rounded-lg border border-warning bg-warning-surface px-4 py-3 text-sm text-warning"
         >
-          {warning}{engine === "ollama" ? " Using Ollama." : ""}
+          Grok Vision failed, fell back to {engine ?? "OCR"}: {warning}
         </p>
       ) : null}
-
-      {previewUrl && !acceptedCount && (state === "review" || state === "idle") && (
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline"
-            onClick={() => void handleFile(scanFile.current ?? undefined, "sections", true)}>
-            Retry with Grok in sections
-          </Button>
-          <Button type="button" variant="outline"
-            onClick={() => void handleFile(scanFile.current ?? undefined, "rotated-sections", true)}>
-            Rotate 180° and retry in sections
-          </Button>
-        </div>
-      )}
 
       {(state === "review" || state === "saving" || state === "saved") && (
         <section className="animate-fade-up space-y-4">
@@ -341,28 +302,14 @@ export function ScanWorkspace() {
                 Check ownership, correct titles or formats, and accept the copies you want to save.
               </p>
             </div>
-            {engine && (
-              <span className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs text-primary">
-                {engine === "grok" ? "Grok Vision" : "Ollama"} — edit anything that looks off
-              </span>
-            )}
+            <span className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs text-primary">
+              {engine === "grok"
+                ? "Grok Vision — edit anything that looks off"
+                : engine === "ollama"
+                  ? "Ollama — edit anything that looks off"
+                  : "Tesseract — set XAI_API_KEY or run Ollama for better reads"}
+            </span>
           </div>
-
-          {engine === "ollama" && (
-            <p className="text-sm text-warning">
-              Ollama’s reads are unverified. Check each title against the photo before accepting it.
-            </p>
-          )}
-          {questionableCount > 0 && (
-            <p role="status" className="rounded-lg border border-warning bg-warning-surface px-3 py-2 text-sm text-warning">
-              Scan needs review. {questionableCount} {questionableCount === 1 ? "highlighted title needs checking" : "highlighted titles need checking"}. Correct each guess or accept it individually.
-            </p>
-          )}
-          {untitledCount > 0 && (
-            <p role="status" className="text-sm text-warning">
-              {untitledCount} {untitledCount === 1 ? "row needs a title" : "rows need titles"} before you can accept them.
-            </p>
-          )}
 
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span>Set all to</span>
@@ -400,7 +347,7 @@ export function ScanWorkspace() {
 
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" disabled={!editable || !entries.length} onClick={() => acceptEntries(() => true)}>
-              Accept all clear reads
+              Accept all
             </Button>
             <Button type="button" variant="outline" disabled={!editable || !acceptedCount} onClick={() => acceptEntries(() => false)}>
               Deny all
@@ -435,10 +382,7 @@ export function ScanWorkspace() {
               return (
                 <li
                   key={entry.id}
-                  className={`space-y-2 rounded-lg border p-3 ${
-                    entry.needsReview && !entry.accepted ? "border-warning bg-warning-surface"
-                      : entry.accepted ? "border-border bg-selected-surface" : "border-border bg-card/70"
-                  }`}
+                  className={`space-y-2 rounded-lg border border-border p-3 ${entry.accepted ? "bg-selected-surface" : "bg-card/70"}`}
                 >
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -459,7 +403,7 @@ export function ScanWorkspace() {
                         aria-label={`Movie title (row ${index + 1})`}
                         value={entry.title}
                         onChange={(e) => updateTitle(index, e.target.value)}
-                        placeholder="Enter movie title"
+                        placeholder="Movie title"
                         className="h-10 border-input bg-card text-foreground placeholder:text-muted-foreground"
                         disabled={state === "saving" || state === "saved"}
                       />
@@ -485,11 +429,6 @@ export function ScanWorkspace() {
                       </Button>
                     </div>
                   </div>
-                  {entry.needsReview && !entry.accepted && (
-                    <p className="text-sm font-semibold text-warning">
-                      {entry.title ? (engine === "ollama" ? "Unverified read" : "Best guess") : "Title or position could not be confirmed"}
-                    </p>
-                  )}
                   {comparison && comparison.status !== "incomplete" && (
                     <p className="text-sm text-muted-foreground">
                       <strong className={comparison.status === "possible" || comparison.status === "unknown" ? "text-warning" : "text-foreground"}>

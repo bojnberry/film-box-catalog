@@ -3,48 +3,46 @@ import sharp from "sharp";
 import {
   applyFormatHints,
   parseMediaFormat,
+  type MediaFormat,
 } from "./format";
 import { normalizeTitle } from "./normalize";
 import type { ScannedTitle } from "./scan-types";
 
-export const SCAN_PROMPT = `Read the movie-case spines in this photo. Text may be upright, upside down, sideways, or mirrored. Ignore logos, barcodes, and catalogue numbers.
+export const SCAN_PROMPT = `You are identifying physical movie media from a photo of boxes, cases, spines, or tapes.
 
-Return only JSON in this shape:
-{"shelfFormat":"dvd","titles":[{"title":"Movie Name","format":"dvd","needsReview":false}]}
-
-- Return readable titles in photo order. Repeat a title when it is visible on separate spines.
-- Include credible partial reads and mark them with needsReview: true. Skip spines with no readable title evidence.
-- Format values are dvd, bluray (including UHD/4K), vhs, or unknown. Use packaging and spine markings. Set shelfFormat to unknown for mixed or uncertain shelves.
-- If no titles are readable, return {"shelfFormat":"unknown","titles":[]}.`;
-
-const DEFAULT_GROK_TIMEOUT_MS = 180_000;
-const VISION_MAX_EDGE = 1800;
-
-function grokTimeoutMs() {
-  const configured = Number(process.env.XAI_VISION_TIMEOUT_MS);
-  return Number.isSafeInteger(configured) && configured > 0 ? configured : DEFAULT_GROK_TIMEOUT_MS;
+Return ONLY valid JSON (no markdown) with this shape:
+{
+  "shelfFormat": "dvd" | "bluray" | "vhs" | "unknown",
+  "titles": [{"title":"Movie Name","format":"dvd"|"bluray"|"vhs"|"unknown"}]
 }
+
+How to set format — be aggressive when packaging evidence is present:
+- "bluray" if you see Blu-ray / BLU-RAY / BD / 4K Ultra HD / UHD branding, slim Blu-ray case proportions, or blue-ish spine banners typical of Blu-ray.
+- "dvd" if you see DVD / DVD VIDEO logos or classic DVD case art.
+- "vhs" if these are videotape shells/clamshells (much thicker/boxier than disc cases), or VHS / Video Home System labeling.
+- If the whole shelf/photo is clearly one media type, set shelfFormat to that type AND set every title's format to match.
+- Only use "unknown" when there is truly no packaging cue.
+
+Title rules:
+- Prefer the main theatrical title (not studio names, ratings, barcodes, or the words DVD/Blu-ray/VHS themselves).
+- Skip unreadable text.
+- If nothing is readable, return {"shelfFormat":"unknown","titles":[]}.`;
 
 function parseTitleItem(item: unknown): ScannedTitle | null {
+  let title = "";
+  let format: MediaFormat = "unknown";
+
   if (typeof item === "string") {
-    const title = item.trim();
-    return normalizeTitle(title) ? { title, format: "unknown" } : null;
+    title = item.trim();
+  } else if (item && typeof item === "object") {
+    const obj = item as { title?: unknown; format?: unknown; name?: unknown };
+    if (typeof obj.title === "string") title = obj.title.trim();
+    else if (typeof obj.name === "string") title = obj.name.trim();
+    format = parseMediaFormat(obj.format);
   }
-  if (!item || typeof item !== "object") return null;
 
-  const { title, format, name, needsReview } = item as { title?: unknown; format?: unknown; name?: unknown; needsReview?: unknown };
-  const value = title === undefined ? name : title;
-  if (typeof value !== "string" && value !== null) return null;
-  const text = value?.trim() ?? "";
-  return {
-    title: normalizeTitle(text) ? text : "",
-    format: parseMediaFormat(format),
-    ...(needsReview === true ? { needsReview: true } : {}),
-  };
-}
-
-function parseRows(items: unknown[]): ScannedTitle[] {
-  return items.map(parseTitleItem).filter((row): row is ScannedTitle => row !== null);
+  if (!title || !normalizeTitle(title)) return null;
+  return { title, format };
 }
 
 export function parseTitles(content: string): ScannedTitle[] {
@@ -66,7 +64,17 @@ export function parseTitles(content: string): ScannedTitle[] {
           : null;
       if (list) {
         const shelfFormat = parseMediaFormat(parsed.shelfFormat);
-        return applyFormatHints(parseRows(list), {
+        const titles: ScannedTitle[] = [];
+        const seen = new Set<string>();
+        for (const item of list) {
+          const row = parseTitleItem(item);
+          if (!row) continue;
+          const key = `${normalizeTitle(row.title)}::${row.format}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          titles.push(row);
+        }
+        return applyFormatHints(titles, {
           shelfFormat: shelfFormat === "unknown" ? null : shelfFormat,
           rawText: trimmed,
         });
@@ -87,7 +95,18 @@ export function parseTitles(content: string): ScannedTitle[] {
   }
   if (!Array.isArray(parsed)) return [];
 
-  return applyFormatHints(parseRows(parsed), { rawText: trimmed });
+  const seen = new Set<string>();
+  const titles: ScannedTitle[] = [];
+  for (const item of parsed) {
+    const row = parseTitleItem(item);
+    if (!row) continue;
+    const key = `${normalizeTitle(row.title)}::${row.format}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    titles.push(row);
+  }
+
+  return applyFormatHints(titles, { rawText: trimmed });
 }
 
 export function getXaiApiKey(): string | undefined {
@@ -98,24 +117,16 @@ export function getXaiApiKey(): string | undefined {
   );
 }
 
-/** Make phone photos upright and use a common format for both vision engines. */
-export function toVisionJpeg(buffer: Buffer): Promise<Buffer> {
-  return sharp(buffer)
+/** xAI only accepts JPEG/PNG for image understanding. */
+async function toJpegDataUrl(buffer: Buffer): Promise<string> {
+  const jpeg = await sharp(buffer)
     .rotate()
-    .resize({
-      width: VISION_MAX_EDGE,
-      height: VISION_MAX_EDGE,
-      fit: "inside",
-      withoutEnlargement: true,
-    })
-    .jpeg({ quality: 85, mozjpeg: true })
+    .jpeg({ quality: 90, mozjpeg: true })
     .toBuffer();
+  return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
 }
 
-function formatXaiError(error: unknown, timeoutMs: number): string {
-  if (error instanceof OpenAI.APIConnectionTimeoutError) {
-    return `No response within ${timeoutMs / 1000} seconds.`;
-  }
+function formatXaiError(error: unknown): string {
   if (error instanceof OpenAI.APIError) {
     const detail =
       typeof error.error === "object" &&
@@ -133,7 +144,7 @@ function formatXaiError(error: unknown, timeoutMs: number): string {
     if (error.status === 404 || /model/i.test(detail)) {
       return `Grok model error: ${detail}. Set XAI_VISION_MODEL if needed (default grok-4.7).`;
     }
-    return error.status ? `API error (${error.status}): ${detail}` : detail;
+    return `Grok API error (${error.status}): ${detail}`;
   }
   if (error instanceof Error) return error.message;
   return "Unknown Grok API error";
@@ -143,8 +154,6 @@ function formatXaiError(error: unknown, timeoutMs: number): string {
 export async function extractTitlesWithGrok(params: {
   buffer: Buffer;
   mimeType: string;
-  instruction?: string;
-  timeoutCapMs?: number;
 }): Promise<ScannedTitle[]> {
   const apiKey = getXaiApiKey();
   if (!apiKey) {
@@ -153,18 +162,15 @@ export async function extractTitlesWithGrok(params: {
 
   const model = process.env.XAI_VISION_MODEL?.trim() || "grok-4.7";
 
-  const timeout = Math.min(grokTimeoutMs(), params.timeoutCapMs ?? Infinity);
   const client = new OpenAI({
     apiKey,
     baseURL: "https://api.x.ai/v1",
-    timeout,
-    maxRetries: 0,
+    timeout: 120_000,
   });
 
   let dataUrl: string;
   try {
-    const jpeg = await toVisionJpeg(params.buffer);
-    dataUrl = `data:image/jpeg;base64,${jpeg.toString("base64")}`;
+    dataUrl = await toJpegDataUrl(params.buffer);
   } catch {
     throw new Error(
       "Could not convert that image to JPEG for Grok (try a JPG or PNG).",
@@ -179,14 +185,18 @@ export async function extractTitlesWithGrok(params: {
         {
           role: "user",
           content: [
-            { type: "image_url", image_url: { url: dataUrl, detail: "high" } },
-            { type: "text", text: params.instruction ? `${SCAN_PROMPT}\n\n${params.instruction}` : SCAN_PROMPT },
+            {
+              type: "image_url",
+              image_url: { url: dataUrl, detail: "high" },
+            },
+            { type: "text", text: SCAN_PROMPT },
           ],
         },
       ],
     });
-    return parseTitles(response.choices[0]?.message?.content ?? "");
+
+    return parseTitles(response.choices[0]?.message?.content ?? "[]");
   } catch (error) {
-    throw new Error(formatXaiError(error, timeout), { cause: error });
+    throw new Error(formatXaiError(error));
   }
 }

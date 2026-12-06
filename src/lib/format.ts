@@ -127,6 +127,6 @@ export function applyFormatHints(
       format = majority;
     }
 
-    return { ...row, title, format };
+    return { title, format };
   });
 }
