@@ -128,7 +128,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
   }
 
   function removeTag(name: string) {
-    if (!movie) return;
+    if (!movie || saving || !window.confirm(`Remove the tag “${name}” from “${movie.title}”?`)) return;
     void patch({ tags: movie.tags.filter((t) => t !== name) });
   }
 
@@ -345,15 +345,24 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
           <span className="text-sm text-muted-foreground">Tags</span>
           <div className="flex flex-wrap gap-2">
             {movie.tags.map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => removeTag(tag)}
-                className="rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1 text-sm text-foreground hover:border-danger-border"
-                title="Remove tag"
-              >
-                {tag} ×
-              </button>
+              <span key={tag} className="inline-flex items-stretch rounded-md border border-primary/30 bg-primary/10 text-sm">
+                <Link
+                  href={{ pathname: "/library", query: { tag } }}
+                  className="inline-flex min-h-11 items-center px-3 text-foreground hover:underline"
+                >
+                  {tag}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => removeTag(tag)}
+                  disabled={saving}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center border-l border-primary/30 text-muted-foreground hover:bg-hover-surface hover:text-destructive disabled:opacity-50"
+                  aria-label={`Remove tag ${tag}`}
+                  title={`Remove tag ${tag}`}
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
+              </span>
             ))}
             {!movie.tags.length ? (
               <span className="text-sm text-muted-foreground">No tags yet</span>

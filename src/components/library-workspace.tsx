@@ -20,12 +20,12 @@ type NamedItem = { id: number; name: string };
 const filterSelectClass =
   "h-11 rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus-visible:border-primary";
 
-export function LibraryWorkspace() {
+export function LibraryWorkspace({ initialTag = "" }: { initialTag?: string }) {
   const { confirm, dialog } = useOperationConfirmation();
   const [query, setQuery] = useState("");
   const [formatFilter, setFormatFilter] = useState<MediaFormat | "all">("all");
   const [genreFilter, setGenreFilter] = useState("all");
-  const [tagFilter, setTagFilter] = useState("all");
+  const [tagFilter, setTagFilter] = useState(initialTag);
   const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter | "all">("all");
   const { sort, direction } = useSortPreference();
   const [revision, setRevision] = useState(0);
@@ -47,7 +47,7 @@ export function LibraryWorkspace() {
   if (query.trim()) params.set("q", query.trim());
   if (formatFilter !== "all") params.set("format", formatFilter);
   if (genreFilter !== "all") params.set("genre", genreFilter);
-  if (tagFilter !== "all") params.set("tag", tagFilter);
+  if (tagFilter) params.set("tag", tagFilter);
   if (ownershipFilter !== "all") params.set("ownership", ownershipFilter);
   const search = params.toString();
   const requestKey = `${revision}:${search}`;
@@ -55,7 +55,7 @@ export function LibraryWorkspace() {
   const movies = loading ? [] : results.movies;
   const selectedIds = movies.filter((movie) => selected.has(movie.id)).map((movie) => movie.id);
   const allSelected = movies.length > 0 && selectedIds.length === movies.length;
-  const hasFilters = Boolean(query.trim()) || [formatFilter, genreFilter, tagFilter, ownershipFilter]
+  const hasFilters = Boolean(query.trim() || tagFilter) || [formatFilter, genreFilter, ownershipFilter]
     .some((value) => value !== "all");
 
   useEffect(() => {
@@ -183,7 +183,8 @@ export function LibraryWorkspace() {
     )));
   }
 
-  function removeMovie(id: number) {
+  function removeMovie({ id, title, format }: Movie) {
+    if (savingRef.current || !window.confirm(`Delete the ${FORMAT_LABELS[format]} copy of “${title}” from your library?`)) return;
     return mutate(async () => {
       const response = await fetch(`/api/movies/${id}`, { method: "DELETE" });
       const data = await response.json() as { error?: string };
@@ -300,7 +301,10 @@ export function LibraryWorkspace() {
             aria-label="Filter by tag"
             className={filterSelectClass}
           >
-            <option value="all">All tags</option>
+            <option value="">All tags</option>
+            {tagFilter && !tags.some(({ name }) => name === tagFilter) && (
+              <option value={tagFilter}>{tagFilter}</option>
+            )}
             {tags.map((tag) => (
               <option key={tag.id} value={tag.name}>
                 {tag.name}
@@ -516,7 +520,7 @@ export function LibraryWorkspace() {
                       size="icon"
                       disabled={saving}
                       aria-label={`Delete ${movie.title}`}
-                      onClick={() => void removeMovie(movie.id)}
+                      onClick={() => void removeMovie(movie)}
                       className="text-muted-foreground hover:text-destructive"
                     >
                       <Trash2 className="size-4" />
