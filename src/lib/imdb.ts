@@ -30,6 +30,20 @@ export function imdbUrlFor(imdbId: string): string {
   return `https://www.imdb.com/title/${imdbId}/`;
 }
 
+export function parseImdbTitleReference(value: string): string | null {
+  const input = value.trim();
+  if (/^tt\d+$/i.test(input)) return input.toLowerCase();
+  try {
+    const url = new URL(input);
+    if (!["http:", "https:"].includes(url.protocol) ||
+      !["imdb.com", "www.imdb.com", "m.imdb.com"].includes(url.hostname) ||
+      url.username || url.password || url.port) return null;
+    return url.pathname.match(/^\/title\/(tt\d+)(?:\/|$)/i)?.[1].toLowerCase() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function omdbGet(params: Record<string, string>): Promise<OmdbDetail & {
   Search?: OmdbSearchHit[];
 }> {
@@ -57,6 +71,19 @@ function parseGenres(genreField: string | undefined): string[] {
     .filter(Boolean);
 }
 
+export async function lookupImdbById(imdbId: string): Promise<ImdbLookup | null> {
+  if (!omdbKey()) return null;
+  const detail = await omdbGet({ i: imdbId, plot: "short" });
+  if (detail.Response === "False" || detail.imdbID !== imdbId) return null;
+  return {
+    imdbId,
+    imdbUrl: imdbUrlFor(imdbId),
+    title: detail.Title ?? "",
+    year: detail.Year && detail.Year !== "N/A" ? detail.Year : null,
+    genres: parseGenres(detail.Genre),
+  };
+}
+
 export function isOmdbConfigured(): boolean {
   return Boolean(omdbKey());
 }
@@ -76,7 +103,7 @@ export async function lookupImdbByTitle(
     hits.find((h) => h.Type === "movie" && h.imdbID) ??
     hits.find((h) => h.imdbID);
 
-  let imdbId = best?.imdbID;
+  const imdbId = best?.imdbID;
   if (!imdbId) {
     // Direct title match fallback
     const direct = await omdbGet({ t: cleaned, type: "movie" });

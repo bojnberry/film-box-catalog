@@ -358,3 +358,46 @@ test("a cached V2 connection upgrades in place before V3 reads or CSV restores",
   assert.equal(restored.distributor, null);
   assert.deepEqual(unchanged, existing);
 });
+
+test("an IMDb title link survives enrichment for a copy catalogued under an alternate title", async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), "film-box-imdb-link-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  process.env.SQLITE_PATH = join(directory, "movies.db");
+  const oldKey = process.env.OMDB_API_KEY;
+  process.env.OMDB_API_KEY = "fixture";
+  context.after(() => {
+    if (oldKey === undefined) delete process.env.OMDB_API_KEY;
+    else process.env.OMDB_API_KEY = oldKey;
+  });
+
+  const { getDb } = jiti("../src/lib/db.ts");
+  const { movies } = jiti("../src/lib/schema.ts");
+  const { enrichMovieFromImdb, patchMovie, setMovieTags } = jiti("../src/lib/movies.ts");
+  const { parseImdbTitleReference } = jiti("../src/lib/imdb.ts");
+  const { id } = getDb().insert(movies).values({
+    title: "English release title", normalizedTitle: "english release title", format: "dvd",
+    watched: true, source: "scan", distributor: "Example Video",
+  }).returning({ id: movies.id }).get();
+  setMovieTags(id, ["Dubbed"]);
+  assert.equal(parseImdbTitleReference("TT0117998"), "tt0117998");
+  assert.equal(parseImdbTitleReference("https://www.imdb.com.example.org/title/tt0117998/"), null);
+  assert.equal(parseImdbTitleReference("https://www.imdb.com/name/nm0117998/"), null);
+  const patch = patchMovie(id, { imdbId: "https://www.imdb.com/title/tt0117998/?ref_=example" });
+  assert.equal(patch.movie.imdbUrl, "https://www.imdb.com/title/tt0117998/");
+
+  const mock = context.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(input);
+    assert.equal(url.searchParams.get("i"), "tt0117998");
+    assert.equal(url.searchParams.get("s"), null);
+    return Response.json({ imdbID: "tt0117998", Title: "Original title", Year: "1996", Genre: "Drama" });
+  });
+  const enriched = await enrichMovieFromImdb(id);
+  assert.equal(mock.mock.callCount(), 1);
+  assert.equal(enriched.title, "English release title");
+  assert.equal(enriched.imdbId, "tt0117998");
+  assert.equal(enriched.year, "1996");
+  assert.equal(enriched.watched, true);
+  assert.equal(enriched.distributor, "Example Video");
+  assert.deepEqual(enriched.tags, ["Dubbed"]);
+  assert.deepEqual(enriched.genres, ["Drama"]);
+});

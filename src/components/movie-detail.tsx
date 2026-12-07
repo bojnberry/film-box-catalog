@@ -51,6 +51,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editionDraft, setEditionDraft] = useState<Partial<EditionDetails>>({});
+  const [imdbDraft, setImdbDraft] = useState("");
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [tagDraft, setTagDraft] = useState("");
   const [watchedDate, setWatchedDate] = useState("");
@@ -65,6 +66,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
       if (!data.movie) throw new Error("Movie not found.");
       setMovie(data.movie);
       setTitleDraft(null);
+      setImdbDraft("");
       setEditionDraft({});
       setWatchedDate(toDateInputValue(data.movie.watchedAt));
     } catch (err) {
@@ -89,6 +91,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
       if (!data) return;
       if (data.movie) {
         setMovie(data.movie);
+        if (typeof body.imdbId === "string") setImdbDraft("");
         if (typeof body.title === "string") setTitleDraft(null);
         if (EDITION_FIELDS.some(([key]) => key in body)) setEditionDraft({});
         setWatchedDate(toDateInputValue(data.movie.watchedAt));
@@ -257,9 +260,27 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
             ) : (
               <p className="flex h-10 items-center rounded-lg border border-dashed border-border px-3 text-muted-foreground">
                 No IMDb match yet
-                {!movie.imdbId ? " (set OMDB_API_KEY to auto-link)" : ""}
               </p>
             )}
+            <form className="space-y-2" onSubmit={(event) => {
+              event.preventDefault();
+              if (!saving && imdbDraft.trim()) void patch({ imdbId: imdbDraft.trim() });
+            }}>
+              <label htmlFor="imdb-title-reference" className="block text-muted-foreground">
+                IMDb title URL or ID
+              </label>
+              <Input
+                id="imdb-title-reference"
+                className="h-10 border-input bg-background"
+                value={imdbDraft}
+                placeholder={movie.imdbId ?? "https://www.imdb.com/title/…"}
+                onChange={(event) => setImdbDraft(event.target.value)}
+                disabled={saving}
+              />
+              <Button type="submit" variant="outline" disabled={saving || !imdbDraft.trim()}>
+                {movie.imdbId ? "Update IMDb link" : "Link IMDb title"}
+              </Button>
+            </form>
           </div>
         </div>
 
