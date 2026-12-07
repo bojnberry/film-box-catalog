@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { BulkToolbar } from "@/components/bulk-toolbar";
@@ -20,12 +21,12 @@ type NamedItem = { id: number; name: string };
 const filterSelectClass =
   "h-11 rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none focus-visible:border-primary";
 
-export function LibraryWorkspace({ initialTag = "" }: { initialTag?: string }) {
+export function LibraryWorkspace() {
   const { confirm, dialog } = useOperationConfirmation();
   const [query, setQuery] = useState("");
   const [formatFilter, setFormatFilter] = useState<MediaFormat | "all">("all");
   const [genreFilter, setGenreFilter] = useState("all");
-  const [tagFilter, setTagFilter] = useState(initialTag);
+  const tagFilter = useSearchParams().get("tag")?.trim() ?? "";
   const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter | "all">("all");
   const { sort, direction } = useSortPreference();
   const [revision, setRevision] = useState(0);
@@ -115,6 +116,14 @@ export function LibraryWorkspace({ initialTag = "" }: { initialTag?: string }) {
     setSelected(new Set());
     setError(null);
     refresh();
+  }
+
+  function changeTagFilter(tag: string) {
+    const url = new URL(window.location.href);
+    if (tag) url.searchParams.set("tag", tag);
+    else url.searchParams.delete("tag");
+    window.history.replaceState(null, "", url);
+    changeFilter();
   }
 
   function toggleSelected(id: number, checked: boolean) {
@@ -297,7 +306,7 @@ export function LibraryWorkspace({ initialTag = "" }: { initialTag?: string }) {
 
           <select
             value={tagFilter}
-            onChange={(e) => { setTagFilter(e.target.value); changeFilter(); }}
+            onChange={(event) => changeTagFilter(event.target.value)}
             aria-label="Filter by tag"
             className={filterSelectClass}
           >
