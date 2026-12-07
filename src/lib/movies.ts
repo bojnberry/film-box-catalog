@@ -4,7 +4,7 @@ import type { BulkAction } from "./bulk-actions";
 import { getDb } from "./db";
 import { EDITION_FIELDS, type EditionDetails } from "./edition";
 import { FORMAT_LABELS, isMediaFormat, type MediaFormat } from "./format";
-import { imdbUrlFor, lookupImdbByTitle, type ImdbLookup } from "./imdb";
+import { imdbUrlFor, lookupImdbById, lookupImdbByTitle, parseImdbTitleReference, type ImdbLookup } from "./imdb";
 import { requireConfirmation } from "./confirmation";
 import { createOwnershipLookup, findDuplicateWarnings, type FormatCounts } from "./ownership";
 import type { LibraryCsvCopy } from "./library-csv";
@@ -370,19 +370,24 @@ export async function enrichMovieFromImdb(
   if (!movie) return null;
   if (movie.imdbId && movie.genres.length > 0) return movie;
 
-  const lookup = await lookupImdbByTitle(movie.title);
-  if (!lookup) return movie;
+  const lookup = movie.imdbId
+    ? await lookupImdbById(movie.imdbId)
+    : await lookupImdbByTitle(movie.title);
+  const current = getMovie(id);
+  if (!current || !lookup || current.imdbId !== movie.imdbId || current.title !== movie.title) {
+    return current;
+  }
 
   const db = getDb();
   db.update(movies)
     .set({
       imdbId: lookup.imdbId,
-      year: lookup.year,
+      year: current.year ?? lookup.year,
     })
     .where(eq(movies.id, id))
     .run();
 
-  if (lookup.genres.length) {
+  if (!current.genres.length && lookup.genres.length) {
     setMovieGenres(id, lookup.genres);
   }
 
@@ -390,6 +395,7 @@ export async function enrichMovieFromImdb(
 }
 
 export type MoviePatch = Partial<EditionDetails> & {
+  imdbId?: string;
   title?: string;
   format?: MediaFormat;
   watched?: boolean;
@@ -411,6 +417,12 @@ export function updateMovie(
   for (const [key] of EDITION_FIELDS) {
     const value = patch[key];
     if (value !== undefined) updates[key] = value?.trim() || null;
+  }
+
+  if (patch.imdbId !== undefined) {
+    const imdbId = parseImdbTitleReference(patch.imdbId);
+    if (!imdbId) return null;
+    updates.imdbId = imdbId;
   }
 
   if (patch.title !== undefined) {

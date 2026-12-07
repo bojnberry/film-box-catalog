@@ -51,6 +51,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editionDraft, setEditionDraft] = useState<Partial<EditionDetails>>({});
+  const [imdbDraft, setImdbDraft] = useState("");
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [tagDraft, setTagDraft] = useState("");
   const [watchedDate, setWatchedDate] = useState("");
@@ -65,6 +66,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
       if (!data.movie) throw new Error("Movie not found.");
       setMovie(data.movie);
       setTitleDraft(null);
+      setImdbDraft("");
       setEditionDraft({});
       setWatchedDate(toDateInputValue(data.movie.watchedAt));
     } catch (err) {
@@ -89,6 +91,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
       if (!data) return;
       if (data.movie) {
         setMovie(data.movie);
+        if (typeof body.imdbId === "string") setImdbDraft("");
         if (typeof body.title === "string") setTitleDraft(null);
         if (EDITION_FIELDS.some(([key]) => key in body)) setEditionDraft({});
         setWatchedDate(toDateInputValue(data.movie.watchedAt));
@@ -125,7 +128,7 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
   }
 
   function removeTag(name: string) {
-    if (!movie) return;
+    if (!movie || saving || !window.confirm(`Remove the tag “${name}” from “${movie.title}”?`)) return;
     void patch({ tags: movie.tags.filter((t) => t !== name) });
   }
 
@@ -257,9 +260,27 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
             ) : (
               <p className="flex h-10 items-center rounded-lg border border-dashed border-border px-3 text-muted-foreground">
                 No IMDb match yet
-                {!movie.imdbId ? " (set OMDB_API_KEY to auto-link)" : ""}
               </p>
             )}
+            <form className="space-y-2" onSubmit={(event) => {
+              event.preventDefault();
+              if (!saving && imdbDraft.trim()) void patch({ imdbId: imdbDraft.trim() });
+            }}>
+              <label htmlFor="imdb-title-reference" className="block text-muted-foreground">
+                IMDb title URL or ID
+              </label>
+              <Input
+                id="imdb-title-reference"
+                className="h-10 border-input bg-background"
+                value={imdbDraft}
+                placeholder={movie.imdbId ?? "https://www.imdb.com/title/…"}
+                onChange={(event) => setImdbDraft(event.target.value)}
+                disabled={saving}
+              />
+              <Button type="submit" variant="outline" disabled={saving || !imdbDraft.trim()}>
+                {movie.imdbId ? "Update IMDb link" : "Link IMDb title"}
+              </Button>
+            </form>
           </div>
         </div>
 
@@ -324,15 +345,24 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
           <span className="text-sm text-muted-foreground">Tags</span>
           <div className="flex flex-wrap gap-2">
             {movie.tags.map((tag) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => removeTag(tag)}
-                className="rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1 text-sm text-foreground hover:border-danger-border"
-                title="Remove tag"
-              >
-                {tag} ×
-              </button>
+              <span key={tag} className="inline-flex items-stretch rounded-md border border-primary/30 bg-primary/10 text-sm">
+                <Link
+                  href={{ pathname: "/library", query: { tag } }}
+                  className="inline-flex min-h-11 items-center px-3 text-foreground hover:underline"
+                >
+                  {tag}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => removeTag(tag)}
+                  disabled={saving}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center border-l border-primary/30 text-muted-foreground hover:bg-hover-surface hover:text-destructive disabled:opacity-50"
+                  aria-label={`Remove tag ${tag}`}
+                  title={`Remove tag ${tag}`}
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
+              </span>
             ))}
             {!movie.tags.length ? (
               <span className="text-sm text-muted-foreground">No tags yet</span>

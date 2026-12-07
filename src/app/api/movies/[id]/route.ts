@@ -1,3 +1,4 @@
+import { parseImdbTitleReference } from "@/lib/imdb";
 import { EDITION_FIELDS, type EditionDetails } from "@/lib/edition";
 import { normalizeTitle } from "@/lib/normalize";
 import { NextResponse } from "next/server";
@@ -67,6 +68,7 @@ export async function PATCH(
 
     const body = (await request.json()) as Partial<Record<keyof EditionDetails, unknown>> & {
       title?: unknown;
+      imdbId?: unknown;
       format?: unknown;
       watched?: unknown;
       watchedAt?: unknown;
@@ -131,8 +133,17 @@ export async function PATCH(
       edition[key] = value;
     }
 
+    let imdbId: string | undefined;
+    if (body.imdbId !== undefined) {
+      imdbId = typeof body.imdbId === "string" ? parseImdbTitleReference(body.imdbId) ?? undefined : undefined;
+      if (!imdbId) {
+        return NextResponse.json({ error: "Enter an IMDb title URL or an ID such as tt0117998." }, { status: 400 });
+      }
+    }
+
     const result = patchMovie(id, {
       ...edition,
+      imdbId,
       title,
       format: isMediaFormat(body.format) ? body.format : undefined,
       watched: typeof body.watched === "boolean" ? body.watched : undefined,

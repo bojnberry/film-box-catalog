@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { BulkToolbar } from "@/components/bulk-toolbar";
@@ -25,7 +26,7 @@ export function LibraryWorkspace() {
   const [query, setQuery] = useState("");
   const [formatFilter, setFormatFilter] = useState<MediaFormat | "all">("all");
   const [genreFilter, setGenreFilter] = useState("all");
-  const [tagFilter, setTagFilter] = useState("all");
+  const tagFilter = useSearchParams().get("tag")?.trim() ?? "";
   const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter | "all">("all");
   const { sort, direction } = useSortPreference();
   const [revision, setRevision] = useState(0);
@@ -47,7 +48,7 @@ export function LibraryWorkspace() {
   if (query.trim()) params.set("q", query.trim());
   if (formatFilter !== "all") params.set("format", formatFilter);
   if (genreFilter !== "all") params.set("genre", genreFilter);
-  if (tagFilter !== "all") params.set("tag", tagFilter);
+  if (tagFilter) params.set("tag", tagFilter);
   if (ownershipFilter !== "all") params.set("ownership", ownershipFilter);
   const search = params.toString();
   const requestKey = `${revision}:${search}`;
@@ -55,7 +56,7 @@ export function LibraryWorkspace() {
   const movies = loading ? [] : results.movies;
   const selectedIds = movies.filter((movie) => selected.has(movie.id)).map((movie) => movie.id);
   const allSelected = movies.length > 0 && selectedIds.length === movies.length;
-  const hasFilters = Boolean(query.trim()) || [formatFilter, genreFilter, tagFilter, ownershipFilter]
+  const hasFilters = Boolean(query.trim() || tagFilter) || [formatFilter, genreFilter, ownershipFilter]
     .some((value) => value !== "all");
 
   useEffect(() => {
@@ -115,6 +116,14 @@ export function LibraryWorkspace() {
     setSelected(new Set());
     setError(null);
     refresh();
+  }
+
+  function changeTagFilter(tag: string) {
+    const url = new URL(window.location.href);
+    if (tag) url.searchParams.set("tag", tag);
+    else url.searchParams.delete("tag");
+    window.history.replaceState(null, "", url);
+    changeFilter();
   }
 
   function toggleSelected(id: number, checked: boolean) {
@@ -183,7 +192,8 @@ export function LibraryWorkspace() {
     )));
   }
 
-  function removeMovie(id: number) {
+  function removeMovie({ id, title, format }: Movie) {
+    if (savingRef.current || !window.confirm(`Delete the ${FORMAT_LABELS[format]} copy of “${title}” from your library?`)) return;
     return mutate(async () => {
       const response = await fetch(`/api/movies/${id}`, { method: "DELETE" });
       const data = await response.json() as { error?: string };
@@ -296,11 +306,14 @@ export function LibraryWorkspace() {
 
           <select
             value={tagFilter}
-            onChange={(e) => { setTagFilter(e.target.value); changeFilter(); }}
+            onChange={(event) => changeTagFilter(event.target.value)}
             aria-label="Filter by tag"
             className={filterSelectClass}
           >
-            <option value="all">All tags</option>
+            <option value="">All tags</option>
+            {tagFilter && !tags.some(({ name }) => name === tagFilter) && (
+              <option value={tagFilter}>{tagFilter}</option>
+            )}
             {tags.map((tag) => (
               <option key={tag.id} value={tag.name}>
                 {tag.name}
@@ -516,7 +529,7 @@ export function LibraryWorkspace() {
                       size="icon"
                       disabled={saving}
                       aria-label={`Delete ${movie.title}`}
-                      onClick={() => void removeMovie(movie.id)}
+                      onClick={() => void removeMovie(movie)}
                       className="text-muted-foreground hover:text-destructive"
                     >
                       <Trash2 className="size-4" />
