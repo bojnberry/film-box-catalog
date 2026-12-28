@@ -1,5 +1,6 @@
 "use client";
 
+import { ScanCrop } from "@/components/scan-crop";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Trash2, Upload } from "lucide-react";
@@ -30,6 +31,7 @@ type ScanState = "idle" | "scanning" | "review" | "saving" | "saved";
 export function ScanWorkspace() {
   const { confirm, dialog } = useOperationConfirmation();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [photo, setPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [entries, setEntries] = useState<ReviewEntry[]>([]);
   const [state, setState] = useState<ScanState>("idle");
@@ -113,7 +115,23 @@ export function ScanWorkspace() {
     setSaveMessage(null);
   }
 
-  async function handleFile(file: File | undefined) {
+  function choosePhoto(file: File | undefined) {
+    if (!file || busy.current || photo) return;
+    if (inputRef.current) inputRef.current.value = "";
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
+      setError("Use a JPEG, PNG, WebP, or GIF photo.");
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      setError("Image must be 12MB or smaller.");
+      return;
+    }
+    setError(null);
+    setPhoto(file);
+  }
+
+  async function handleFile(file: File) {
+    setPhoto(null);
     if (!file || busy.current) return;
     busy.current = true;
     setError(null);
@@ -226,13 +244,13 @@ export function ScanWorkspace() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-5 pb-16 sm:px-8">
       {dialog}
+      {photo && <ScanCrop file={photo} onScan={handleFile} onCancel={() => setPhoto(null)} />}
       <section className="animate-fade-up">
         <h1 className="font-[family-name:var(--font-display)] text-4xl tracking-[0.06em] text-foreground sm:text-5xl">
           Scan a shelf
         </h1>
         <p className="mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
-          Drop a photo of movie boxes or spines. Prefers Grok Vision (xAI API),
-          then Ollama if available. Review scan and
+          Drop a photo, then crop it or scan the whole image. Review titles and
           mark DVD / Blu-ray / VHS, then save.
         </p>
       </section>
@@ -242,7 +260,7 @@ export function ScanWorkspace() {
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
-          void handleFile(e.dataTransfer.files?.[0]);
+          choosePhoto(e.dataTransfer.files?.[0]);
         }}
       >
         <div className="pointer-events-none absolute inset-0 scan-glow" />
@@ -279,7 +297,7 @@ export function ScanWorkspace() {
           type="file"
           accept="image/jpeg,image/png,image/webp,image/gif"
           className="hidden"
-          onChange={(e) => void handleFile(e.target.files?.[0])}
+          onChange={(e) => choosePhoto(e.target.files?.[0])}
         />
       </section>
 
