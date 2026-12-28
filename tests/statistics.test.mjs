@@ -1,0 +1,78 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createJiti } from "jiti";
+
+const jiti = createJiti(import.meta.url, { fsCache: false });
+
+function fixture(context) {
+  const directory = mkdtempSync(join(tmpdir(), "collection-stats-"));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  process.env.SQLITE_PATH = join(directory, "movies.db");
+  const { getDb } = jiti("../src/lib/db.ts");
+  const { movies } = jiti("../src/lib/schema.ts");
+  const { collectionStatistics } = jiti("../src/lib/statistics.ts");
+  function add(title, format, imdbId, year = null) {
+    return getDb().insert(movies).values({
+      title, normalizedTitle: title.toLowerCase(), source: "manual", format, imdbId, year,
+    }).returning().get().id;
+  }
+  return { add, collectionStatistics };
+}
+
+test("statistics count every format but rank each film once across copies and preserve remakes", (context) => {
+  const { add, collectionStatistics } = fixture(context);
+  const { setMovieGenres } = jiti("../src/lib/movies.ts");
+  const { saveCredits } = jiti("../src/lib/credits.ts");
+  assert.equal(collectionStatistics().films, 0);
+  setMovieGenres(add("Sabrina", "dvd", "tt0047437"), ["Drama", "Comedy"]);
+  setMovieGenres(add("Sabrina", "bluray", "tt0047437"), ["Drama", "Romance"]);
+  setMovieGenres(add("Sabrina", "vhs", "tt0114319"), ["Comedy"]);
+  add("Unlinked", "unknown", null, "2001");
+  add("Unlinked", "dvd", null, "2001");
+  add("Unlinked", "vhs", null);
+  saveCredits({ imdbId: "tt0047437", credits: { actors: ["Hepburn", "Hepburn"], directors: ["Wilder"] } });
+  saveCredits({ imdbId: "tt0114319", credits: { actors: ["Ford"], directors: ["Pollack"] } });
+  const stats = collectionStatistics();
+  assert.equal(stats.copies, 6);
+  assert.equal(stats.films, 4);
+  assert.deepEqual(stats.formats, { dvd: 2, bluray: 1, vhs: 2, unknown: 1 });
+  assert.deepEqual(stats.genres, [
+    { name: "Comedy", count: 2 }, { name: "Drama", count: 1 }, { name: "Romance", count: 1 },
+  ]);
+  assert.deepEqual(stats.actors, [{ name: "Ford", count: 1 }, { name: "Hepburn", count: 1 }]);
+  assert.equal(stats.withDirectors, 2);
+  assert.equal(stats.missing, 0);
+});
+
+test("fills missing credits once per IMDb ID, skipping unavailable titles and resuming in batches", async (context) => {
+  const { add, collectionStatistics } = fixture(context);
+  const { loadMissingCredits } = jiti("../src/lib/credits.ts");
+  const oldKey = process.env.OMDB_API_KEY;
+  process.env.OMDB_API_KEY = "fixture";
+  context.after(() => {
+    if (oldKey === undefined) delete process.env.OMDB_API_KEY;
+    else process.env.OMDB_API_KEY = oldKey;
+  });
+  for (let index = 1; index <= 12; index++) add("Film " + index, "dvd", "tt" + (100 + index));
+  add("Another copy", "bluray", "tt102");
+  add("Local title", "vhs", null);
+  const calls = context.mock.method(globalThis, "fetch", async (url) => {
+    const imdbID = new URL(url).searchParams.get("i");
+    if (imdbID === "tt101") return Response.json({ Response: "False" });
+    return Response.json({ imdbID, Actors: "Star, Actor " + imdbID, Director: "Director A, Director B" });
+  });
+  const signal = new AbortController().signal;
+  let after = await loadMissingCredits(signal);
+  assert.equal(calls.mock.callCount(), 4);
+  assert.equal(collectionStatistics().missing, 9);
+  while (after) after = await loadMissingCredits(signal, after);
+  const stats = collectionStatistics();
+  assert.equal(calls.mock.callCount(), 12);
+  assert.equal(stats.missing, 1);
+  assert.equal(stats.actors.length, 10);
+  assert.deepEqual(stats.actors[0], { name: "Star", count: 11 });
+  assert.deepEqual(stats.directors.map((entry) => entry.count), [11, 11]);
+});

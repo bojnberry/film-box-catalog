@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
 import type { BulkAction } from "./bulk-actions";
 
 import { getDb } from "./db";
+import { saveCredits } from "./credits";
 import { EDITION_FIELDS, type EditionDetails } from "./edition";
 import { FORMAT_LABELS, isMediaFormat, type MediaFormat } from "./format";
 import { imdbUrlFor, lookupImdbById, lookupImdbByTitle, parseImdbTitleReference, type ImdbLookup } from "./imdb";
@@ -126,7 +127,7 @@ export function setMovieTags(movieId: number, tagNames: string[]): void {
   }
 }
 
-function genresForMovies(movieIds: number[]): Map<number, string[]> {
+export function genresForMovies(movieIds: number[]): Map<number, string[]> {
   const map = new Map<number, string[]>();
   if (!movieIds.length) return map;
   const db = getDb();
@@ -354,7 +355,9 @@ export async function addMovies(
         .values({ title, normalizedTitle, format, source, imdbId, year })
         .returning()
         .get();
-      const genreNames = metadata.get(title)?.genres ?? [];
+      const lookup = metadata.get(title);
+      if (lookup) saveCredits(lookup);
+      const genreNames = lookup?.genres ?? [];
       if (genreNames.length) setMovieGenres(row.id, genreNames);
       return row;
     });
@@ -387,6 +390,7 @@ export async function enrichMovieFromImdb(
     .where(eq(movies.id, id))
     .run();
 
+  saveCredits(lookup);
   if (!current.genres.length && lookup.genres.length) {
     setMovieGenres(id, lookup.genres);
   }

@@ -41,6 +41,12 @@ export const movies = sqliteTable(
   ],
 );
 
+export const filmCredits = sqliteTable("film_credits", {
+  imdbId: text("imdb_id").primaryKey(),
+  actors: text("actors", { mode: "json" }).$type<string[]>().notNull(),
+  directors: text("directors", { mode: "json" }).$type<string[]>().notNull(),
+});
+
 export const genres = sqliteTable(
   "genres",
   {

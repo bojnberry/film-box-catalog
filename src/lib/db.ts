@@ -66,6 +66,11 @@ function migrate(sqlite: InstanceType<typeof Database>) {
   }
 
   sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS film_credits (
+      imdb_id TEXT PRIMARY KEY NOT NULL,
+      actors TEXT NOT NULL,
+      directors TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS genres (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
@@ -95,7 +100,7 @@ function migrate(sqlite: InstanceType<typeof Database>) {
 }
 
 // A Next.js hot reload can retain the old connection across schema upgrades.
-const schemaRevision = 1;
+const schemaRevision = 2;
 
 const globalForDb = globalThis as unknown as {
   __movieBoxDatabase?: {
