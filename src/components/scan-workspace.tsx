@@ -34,7 +34,7 @@ export function ScanWorkspace() {
   const [entries, setEntries] = useState<ReviewEntry[]>([]);
   const [state, setState] = useState<ScanState>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [engine, setEngine] = useState<"grok" | "ollama" | "tesseract" | null>(
+  const [engine, setEngine] = useState<"grok" | "ollama" | null>(
     null,
   );
   const [warning, setWarning] = useState<string | null>(null);
@@ -132,7 +132,7 @@ export function ScanWorkspace() {
       const res = await fetch("/api/scan", { method: "POST", body: formData });
       const data = (await res.json()) as {
         titles?: ScannedTitle[];
-        engine?: "grok" | "ollama" | "tesseract";
+        engine?: "grok" | "ollama";
         warning?: string;
         error?: string;
       };
@@ -145,7 +145,7 @@ export function ScanWorkspace() {
       setEntries(
         (next.length ? next : [{ title: "", format: "unknown" as const }]).map(newEntry),
       );
-      setEngine(data.engine ?? "tesseract");
+      setEngine(data.engine ?? null);
       setWarning(data.warning ?? null);
       setState("review");
     } catch (err) {
@@ -232,7 +232,7 @@ export function ScanWorkspace() {
         </h1>
         <p className="mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
           Drop a photo of movie boxes or spines. Prefers Grok Vision (xAI API),
-          then local Ollama if running, otherwise Tesseract. Review scan and
+          then Ollama if available. Review scan and
           mark DVD / Blu-ray / VHS, then save.
         </p>
       </section>
@@ -270,8 +270,7 @@ export function ScanWorkspace() {
               {state === "scanning" ? "Reading titles…" : "Upload shelf photo"}
             </span>
             <span className="max-w-sm text-sm text-muted-foreground">
-              JPEG, PNG, WebP, or GIF — up to 12MB. Offline OCR may take longer
-              on the first run.
+              JPEG, PNG, WebP, or GIF — up to 12MB.
             </span>
           </div>
         </button>
@@ -298,7 +297,7 @@ export function ScanWorkspace() {
           role="status"
           className="rounded-lg border border-warning bg-warning-surface px-4 py-3 text-sm text-warning"
         >
-          Grok Vision failed, fell back to {engine ?? "OCR"}: {warning}
+          Used Ollama because Grok Vision failed: {warning}
         </p>
       ) : null}
 
@@ -316,9 +315,7 @@ export function ScanWorkspace() {
             <span className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs text-primary">
               {engine === "grok"
                 ? "Grok Vision — edit anything that looks off"
-                : engine === "ollama"
-                  ? "Ollama — edit anything that looks off"
-                  : "Tesseract — set XAI_API_KEY or run Ollama for better reads"}
+                : "Ollama — edit anything that looks off"}
             </span>
           </div>
 
