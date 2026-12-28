@@ -40,7 +40,7 @@ export type LibraryMovie = MovieListItem & {
 
 export type ListMoviesOptions = {
   query?: string;
-  format?: MediaFormat;
+  format?: MediaFormat | MediaFormat[];
   genre?: string;
   tag?: string;
   watched?: boolean;
@@ -226,7 +226,9 @@ export function listMovies(options: ListMoviesOptions = {}): LibraryMovie[] {
     const columns = [movies.title, ...EDITION_FIELDS.map(([key]) => movies[key])];
     filters.push(or(...columns.map((column) => like(sql`lower(${column})`, pattern.toLowerCase()))));
   }
-  if (options.format) {
+  if (Array.isArray(options.format)) {
+    filters.push(inArray(movies.format, options.format));
+  } else if (options.format) {
     filters.push(eq(movies.format, options.format));
   }
   if (typeof options.watched === "boolean") {

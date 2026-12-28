@@ -13,10 +13,10 @@ export async function GET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
     const watched = params.get("watched");
-    const format = params.get("format");
+    const formats = params.getAll("format").filter(isMediaFormat);
     const matches = listMovies({
       watched: watched === "true" ? true : watched === "false" ? false : undefined,
-      format: isMediaFormat(format) ? format : undefined,
+      format: formats.length ? formats : undefined,
       genre: params.get("genre") ?? undefined,
       tag: params.get("tag") ?? undefined,
     });
