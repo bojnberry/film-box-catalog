@@ -388,7 +388,7 @@ export function ScanWorkspace() {
             </Button>
           </div>
           <p role="status" className="text-sm text-muted-foreground">
-            {acceptedCount} accepted of {entries.filter((entry) => entry.title.trim()).length}
+            {acceptedCount} of {entries.length} accepted
             {comparisonError ? ` · ${comparisonError}` : !comparisons && entries.length ? " · Comparing ownership…" : ""}
           </p>
           {comparisons && (
@@ -402,7 +402,7 @@ export function ScanWorkspace() {
 
           {reviewCount > 0 && (
             <p role="status" className="rounded-lg border border-warning bg-warning-surface px-3 py-2 text-sm text-warning">
-              {reviewCount} {reviewCount === 1 ? "spine needs" : "spines need"} a title check. Correct or accept highlighted titles individually.
+              {reviewCount} {reviewCount === 1 ? "item needs" : "items need"} a title check. Correct or accept highlighted titles individually.
             </p>
           )}
 
@@ -466,7 +466,7 @@ export function ScanWorkspace() {
                   </div>
                   {needsTitleReview(entry) && !entry.accepted && (
                     <p className="text-sm font-semibold text-warning">
-                      {entry.title ? `${entry.confidence === "low" ? "Low" : "Medium"} confidence` : "Unreadable spine — enter title"}
+                      {entry.title ? `${entry.confidence === "low" ? "Low" : "Medium"} confidence` : "Title unreadable — enter title"}
                     </p>
                   )}
                   {comparison && comparison.status !== "incomplete" && (
