@@ -97,3 +97,8 @@ export type Movie = typeof movies.$inferSelect;
 export type NewMovie = typeof movies.$inferInsert;
 export type Genre = typeof genres.$inferSelect;
 export type Tag = typeof tags.$inferSelect;
+
+export const tmdbCast = sqliteTable("tmdb_cast", {
+  imdbId: text("imdb_id").primaryKey(),
+  people: text("people", { mode: "json" }).$type<{ name: string; gender: number }[]>().notNull(),
+});

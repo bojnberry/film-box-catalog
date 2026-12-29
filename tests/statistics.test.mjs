@@ -42,7 +42,7 @@ test("statistics count every format but rank each film once across copies and pr
   assert.deepEqual(stats.genres.map(({ name, count }) => ({ name, count })), [
     { name: "Comedy", count: 2 }, { name: "Drama", count: 1 }, { name: "Romance", count: 1 },
   ]);
-  assert.deepEqual(stats.actors.map(({ name, count }) => ({ name, count })), [{ name: "Ford", count: 1 }, { name: "Hepburn", count: 1 }]);
+  assert.deepEqual(stats.allCast.map(({ name, count }) => ({ name, count })), [{ name: "Ford", count: 1 }, { name: "Hepburn", count: 1 }]);
   assert.deepEqual(stats.directors.find(row => row.name === "Wilder").keys, ["tt0047437"]);
   assert.deepEqual(stats.genres[0].keys.sort(), ["tt0047437", "tt0114319"]);
   assert.equal(stats.catalogue.filter(row => row.key === "tt0047437").length, 2);
@@ -75,8 +75,34 @@ test("fills missing credits once per IMDb ID, skipping unavailable titles and re
   const stats = collectionStatistics();
   assert.equal(calls.mock.callCount(), 12);
   assert.equal(stats.missing, 1);
-  assert.equal(stats.actors.length, 10);
-  assert.equal(stats.actors[0].name, "Star");
-  assert.equal(stats.actors[0].keys.length, 11);
+  assert.equal(stats.allCast.length, 12);
+  assert.equal(stats.allCast[0].name, "Star");
+  assert.equal(stats.allCast[0].keys.length, 11);
   assert.deepEqual(stats.directors.map((entry) => entry.count), [11, 11]);
+});
+
+test("cast rankings include unclassified people and cache each film once", async context => {
+  const { add, collectionStatistics } = fixture(context);
+  const { loadCast } = jiti("../src/lib/tmdb.ts");
+  add("A", "dvd", "tt101");
+  add("A", "bluray", "tt101");
+  add("B", "dvd", "tt102");
+  const calls = context.mock.method(globalThis, "fetch", async url => {
+    if (url.includes("/find/")) return Response.json(url.includes("tt101")
+      ? { movie_results: [{ id: 1 }] } : { tv_results: [{ id: 2 }] });
+    assert.match(url, /movie\/1\/credits|tv\/2\/aggregate_credits/);
+    return Response.json({ cast: [
+      { name: "A", gender: 1 }, { name: "B", gender: 2 },
+      { name: "C", gender: 3 }, { name: "D" }, { name: "A", gender: 1 },
+    ] });
+  });
+  const signal = new AbortController().signal;
+  await loadCast(signal, "");
+  await loadCast(signal, "");
+  assert.equal(calls.mock.callCount(), 4);
+  const stats = collectionStatistics();
+  assert.equal(stats.castMissing, 0);
+  assert.equal(stats.allCast.length, 4);
+  assert.deepEqual(stats.actresses.map(p => [p.name, p.count]), [["A", 2]]);
+  assert.deepEqual(stats.actors.map(p => [p.name, p.count]), [["B", 2]]);
 });

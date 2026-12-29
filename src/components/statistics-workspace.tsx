@@ -59,25 +59,43 @@ function Ranking({ title, rows, coverage, select }: {
   rows: Statistics["genres"];
   coverage?: number;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const [limit, setLimit] = useState(100);
+  const [query, setQuery] = useState("");
+  const matches = expanded ? rows.filter(row => row.name.toLowerCase().includes(query.trim().toLowerCase())) : rows.slice(0, 10);
   return (
     <section className="min-w-0 rounded-xl border border-border bg-card p-4">
-      <h2 className="font-[family-name:var(--font-display)] text-3xl tracking-wide">Top 10 {title}</h2>
+      <h2 className="font-[family-name:var(--font-display)] text-3xl tracking-wide">{expanded ? "All" : "Top 10"} {title}</h2>
       {coverage !== undefined && (
         <p className="text-sm text-muted-foreground">Based on {coverage} {coverage === 1 ? "film" : "films"} with credits</p>
       )}
       {!rows.length && <p className="mt-4 text-muted-foreground">No {title} recorded yet.</p>}
+      {rows.length > 10 && (
+        <div className="mt-2 space-y-2">
+          <Button variant="outline" aria-expanded={expanded} onClick={() => { setLimit(100); setExpanded(!expanded); setQuery(""); }}>
+            {expanded ? "Show top 10" : `View all (${rows.length})`}
+          </Button>
+          {expanded && <input type="search" aria-label={`Search ${title}`} placeholder={`Search ${title}`}
+            className="block w-full rounded border border-border bg-background p-2"
+            value={query} onChange={event => { setLimit(100); setQuery(event.target.value); }} />}
+          {expanded && !matches.length && <p>No matches</p>}
+        </div>
+      )}
       <ol className="mt-3 divide-y divide-border">
-        {rows.map(({ name, count, keys }, index) => (
+        {matches.slice(0, limit).map(({ name, count, keys }, index) => (
           <li key={name}>
             <button type="button" onClick={() => select({ name, keys })}
               className="flex min-h-12 w-full items-center gap-3 py-2 text-left tabular-nums hover:bg-hover-surface">
-            <span className="w-5 text-right text-sm text-muted-foreground">{index + 1}</span>
+            <span className="w-5 text-right text-sm text-muted-foreground">{expanded && query.trim() ? null : index + 1}</span>
             <span className="flex-1 wrap-anywhere">{name}</span>
             <span className="font-semibold text-primary">{count} ›</span>
             </button>
           </li>
         ))}
       </ol>
+      {matches.length > limit && <Button variant="outline" onClick={() => setLimit(limit + 100)}>
+        Show more ({matches.length - limit} remaining)
+      </Button>}
     </section>
   );
 }
@@ -85,7 +103,8 @@ function Ranking({ title, rows, coverage, select }: {
 export function StatisticsWorkspace() {
   const [selection, select] = useState<Selection | null>(null);
   const [stats, setStats] = useState<Statistics>();
-  const [updating, setUpdating] = useState(false);
+  const [updating, setUpdating] = useState<"omdb" | "tmdb" | null>(null);
+  const [processed, setProcessed] = useState(0);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
 
@@ -110,31 +129,39 @@ export function StatisticsWorkspace() {
     if (!updating) return;
     const controller = new AbortController();
     const { signal } = controller;
+    const provider = updating;
     async function update() {
       try {
         let after = "";
         while (!signal.aborted) {
           const response = await fetch("/api/statistics", {
             method: "POST", signal, headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ after }),
+            body: JSON.stringify({ after, provider }),
           });
           if (!response.ok) throw new Error();
           const { stats, next } = await response.json();
           if (signal.aborted) return;
-          setStats(stats);
-          if (!stats.missing) break;
-          if (!next) throw new Error();
+          if (stats) setStats(stats);
+          if (next) setProcessed(n => n + 4);
+          if (!next) break;
           after = next;
         }
       } catch {
-        if (!signal.aborted) setError("OMDb could not load all credits. Saved credits are available. Try again later.");
+        if (!signal.aborted) setError(`${provider === "tmdb" ? "TMDB" : "OMDb"} lookup stopped. Check your key or try again later. Saved credits are available.`);
       } finally {
-        if (!signal.aborted) setUpdating(false);
+        if (!signal.aborted) setUpdating(null);
       }
     }
     void update();
     return () => controller.abort();
   }, [updating]);
+
+  function toggle(provider: "omdb" | "tmdb") {
+    setError("");
+    setProcessed(0);
+    setUpdating(updating ? null : provider);
+    if (updating) setRetry(n => n + 1);
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-5 px-5 pb-16 sm:px-8">
@@ -169,21 +196,41 @@ export function StatisticsWorkspace() {
                 Select a total or a ranked name to see its titles. Formats count every copy. Each film counts once per genre, actor or director.
                 Copies match by IMDb ID or, when unlinked, by title and year. Unlinked copies without a year count separately.
               </p>
-              <div className="grid gap-4 lg:grid-cols-3">
+              <section className="space-y-2 rounded-xl border border-border bg-card p-4 text-sm">
+                <h2 className="font-semibold">Cast credits</h2>
+                <p>Cast includes everyone listed by OMDb or TMDB. Actors and actresses use TMDB’s gender categories. Other and unspecified credits stay in Cast.</p>
+                {stats.tmdbConfigured ? (
+                  <>
+                    <p>{stats.castMissing} IMDb-linked titles without TMDB cast data. Loading sends their IMDb IDs to TMDB.</p>
+                    {stats.castMissing > 0 && <Button disabled={updating === "omdb"} onClick={() => toggle("tmdb")}>
+                      {updating === "tmdb" ? "Pause" : "Load TMDB cast"}
+                    </Button>}
+                  </>
+                ) : <p>Set TMDB_READ_TOKEN in .env.local and restart to load actor and actress rankings.</p>}
+                {updating && <p role="status">Loading {updating.toUpperCase()} credits… {processed} titles checked</p>}
+              </section>
+              <div className="grid gap-4 lg:grid-cols-2 items-start">
                 <Ranking select={select} title="genres" rows={stats.genres} />
-                <Ranking select={select} title="actors" rows={stats.actors} coverage={stats.withActors} />
+                <Ranking select={select} title="cast" rows={stats.allCast} coverage={stats.withActors} />
+                <Ranking select={select} title="actors" rows={stats.actors} coverage={stats.withCast} />
+                <Ranking select={select} title="actresses" rows={stats.actresses} coverage={stats.withCast} />
                 <Ranking select={select} title="directors" rows={stats.directors} coverage={stats.withDirectors} />
               </div>
               <section className="space-y-2 rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
-                <p>Actor and director counts use the names listed by OMDb for films linked to IMDb.</p>
+                <p>Director and principal cast credits come from OMDb.
+                {stats.withCast > 0 && <span className="mt-2 block">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img width="64" alt="TMDB" referrerPolicy="no-referrer" src="https://commons.wikimedia.org/wiki/Special:FilePath/Tmdb.new.logo.svg" />
+                  This product uses the TMDB API but is not endorsed or certified by TMDB.
+                </span>}</p>
                 <p role="status">
                   {stats.missing
-                    ? `${updating ? "Loading credits… " : ""}${stats.missing} IMDb-linked ${stats.missing === 1 ? "film needs" : "films need"} a lookup. Each lookup uses one OMDb request.`
+                    ? `${stats.missing} IMDb-linked ${stats.missing === 1 ? "film needs" : "films need"} a lookup. Each lookup uses one OMDb request.`
                     : "All IMDb-linked films are up to date."}
                 </p>
                 {stats.missing > 0 && (stats.configured ? (
-                  <Button size="lg" onClick={() => { setError(""); setUpdating(!updating); }}>
-                    {updating ? "Pause" : "Load missing credits"}
+                  <Button size="lg" disabled={updating === "tmdb"} onClick={() => toggle("omdb")}>
+                    {updating === "omdb" ? "Pause" : "Load missing credits"}
                   </Button>
                 ) : <p>Set OMDB_API_KEY on the server to load missing credits.</p>)}
               </section>

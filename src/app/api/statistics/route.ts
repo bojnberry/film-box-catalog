@@ -1,3 +1,4 @@
+import { hasTmdb, loadCast } from "@/lib/tmdb";
 import { requireViewer } from "@/lib/auth";
 import { collectionStatistics } from "@/lib/statistics";
 import { loadMissingCredits } from "@/lib/credits";
@@ -20,9 +21,6 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const viewer = await requireViewer(request);
   if (viewer instanceof Response) return viewer;
-  if (!isOmdbConfigured()) {
-    return Response.json({ error: "Configure OMDb to load credits." }, { status: 503 });
-  }
   if (request.headers.get("content-type") !== "application/json") {
     return Response.json({ error: "Expected JSON." }, { status: 415 });
   }
@@ -30,10 +28,15 @@ export async function POST(request: Request) {
   if (typeof body?.after !== "string" || (body.after && !/^tt\d+$/.test(body.after))) {
     return Response.json({ error: "Invalid credit batch." }, { status: 400 });
   }
+  const cast = body.provider === "tmdb";
+  if (cast ? !hasTmdb() : !isOmdbConfigured()) {
+    return Response.json({ error: "Configure the selected provider." }, { status: 503 });
+  }
   try {
-    const next = await loadMissingCredits(request.signal, body.after);
+    const next = await (cast ? loadCast : loadMissingCredits)(request.signal, body.after);
+    if (next) return Response.json({ next });
     return Response.json({ stats: collectionStatistics(), next });
   } catch {
-    return Response.json({ error: "Could not load credits from OMDb." }, { status: 502 });
+    return Response.json({ error: "Could not load credits." }, { status: 502 });
   }
 }

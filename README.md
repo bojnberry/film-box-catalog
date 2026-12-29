@@ -116,3 +116,12 @@ To add a palette, define its semantic colours in
 name in [src/lib/themes.ts](src/lib/themes.ts). Components use the shared
 Tailwind colour utilities. Run `npm test` to check the new palette's contrast
 and startup behaviour.
+
+## Cast rankings
+
+Set TMDB_READ_TOKEN in .env.local to your [TMDB API Read Access Token](https://www.themoviedb.org/settings/api).
+Restart the server and select **Stats → Load TMDB cast**. The server sends IMDb IDs to TMDB
+and caches successful movie and series cast lists in SQLite. Pause and resume as needed.
+Unmatched titles remain eligible for later lookups. OMDb credits work independently.
+Actor and actress rankings use TMDB gender codes 2 and 1. Cast includes all categories.
+Rankings combine identical names and count distinct films. View all opens a searchable list.

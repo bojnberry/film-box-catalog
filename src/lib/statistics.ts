@@ -2,7 +2,8 @@ import { getDb } from "./db";
 import { missingCredits } from "./credits";
 import { isOmdbConfigured } from "./imdb";
 import { genresForMovies } from "./movies";
-import { filmCredits, movies } from "./schema";
+import { pendingCast, hasTmdb } from "./tmdb";
+import { filmCredits, movies, tmdbCast } from "./schema";
 import type { FormatCounts } from "./ownership";
 
 type Ranking = Map<string, { name: string; films: Set<string> }>;
@@ -17,10 +18,9 @@ function count(ranking: Ranking, film: string, names: string[]) {
   }
 }
 
-function topTen(ranking: Ranking) {
+function ranked(ranking: Ranking) {
   return Array.from(ranking.values(), ({ name, films }) => ({ name, count: films.size, keys: [...films] }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "en"))
-    .slice(0, 10);
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "en"));
 }
 
 export function collectionStatistics() {
@@ -34,6 +34,10 @@ export function collectionStatistics() {
   const formats: FormatCounts = { dvd: 0, bluray: 0, vhs: 0, unknown: 0 };
   const films = new Set<string>();
   const genres: Ranking = new Map();
+  const cast = new Map(db.select().from(tmdbCast).all().map(row => [row.imdbId, row.people]));
+  const allCast: Ranking = new Map();
+  const actresses: Ranking = new Map();
+  let withCast = 0;
   const actors: Ranking = new Map();
   const directors: Ranking = new Map();
   let withActors = 0;
@@ -49,16 +53,23 @@ export function collectionStatistics() {
     if (films.has(film)) continue;
     films.add(film);
     const people = credits.get(film);
+    const members = cast.get(film) ?? [];
+    if (members.length) withCast++;
+    const names = [...(people?.actors ?? []), ...members.map(person => person.name)];
+    if (names.length) withActors++;
+    count(allCast, film, names);
+    count(actors, film, members.filter(p => p.gender === 2).map(p => p.name));
+    count(actresses, film, members.filter(p => p.gender === 1).map(p => p.name));
     if (!people) continue;
-    if (people.actors.length) withActors++;
     if (people.directors.length) withDirectors++;
-    count(actors, film, people.actors);
     count(directors, film, people.directors);
   }
 
   return {
     catalogue, copies: copies.length, films: films.size, formats,
-    genres: topTen(genres), actors: topTen(actors), directors: topTen(directors),
+    genres: ranked(genres), actors: ranked(actors), directors: ranked(directors),
+    actresses: ranked(actresses), allCast: ranked(allCast), withCast,
+    castMissing: pendingCast().length, tmdbConfigured: hasTmdb(),
     withActors, withDirectors, missing: missingCredits().length, configured: isOmdbConfigured(),
   };
 }
