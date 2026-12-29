@@ -46,7 +46,12 @@ export async function POST(request: Request) {
       );
     }
 
+    const provider = formData.get("provider") ?? "auto";
+    if (provider !== "auto" && provider !== "grok" && provider !== "openai" && provider !== "ollama") {
+      return NextResponse.json({ error: "Invalid scan provider." }, { status: 400 });
+    }
     const result = await extractTitlesFromImage({
+      provider,
       buffer,
       mimeType: file.type || "image/jpeg",
     });

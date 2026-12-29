@@ -1,5 +1,5 @@
 import type { ScannedTitle } from "./scan-types";
-import { parseTitles, SCAN_PROMPT } from "./vision";
+import { parseTitles, scanTimeout, SCAN_PROMPT } from "./vision";
 
 function ollamaBaseUrl(): string {
   return (
@@ -45,7 +45,7 @@ export async function extractTitlesWithOllama(params: {
         },
       ],
     }),
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(scanTimeout(process.env.OLLAMA_TIMEOUT_SECONDS, 120)),
   });
 
   if (!res.ok) {

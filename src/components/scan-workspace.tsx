@@ -51,13 +51,15 @@ function ScanTimer() {
 export function ScanWorkspace() {
   const { confirm, dialog } = useOperationConfirmation();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [provider, setProvider] = useState("auto");
+  const [scanStats, setScanStats] = useState("");
   const [retryFile, setRetryFile] = useState<File | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [entries, setEntries] = useState<ReviewEntry[]>([]);
   const [state, setState] = useState<ScanState>("idle");
   const [error, setError] = useState<string | null>(null);
-  const [engine, setEngine] = useState<"grok" | "ollama" | null>(
+  const [engine, setEngine] = useState<"openai" | "grok" | "ollama" | null>(
     null,
   );
   const [warning, setWarning] = useState<string | null>(null);
@@ -90,7 +92,7 @@ export function ScanWorkspace() {
           }
           nextId.current = rows.reduce((id, row) => Math.max(id, row.id + 1), 0);
           setEntries(rows);
-          setEngine(draft.engine === "grok" || draft.engine === "ollama" ? draft.engine : null);
+          setEngine(draft.engine === "openai" || draft.engine === "grok" || draft.engine === "ollama" ? draft.engine : null);
           setState("review");
           setDraftNotice(draft.saving
             ? "Restored a scan interrupted during save. Check your library before saving again."
@@ -202,6 +204,7 @@ export function ScanWorkspace() {
   function resetReview() {
     if (busy.current) return;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setScanStats("");
     setPreviewUrl(null);
     setRetryFile(null);
     if (inputRef.current) inputRef.current.value = "";
@@ -247,12 +250,18 @@ export function ScanWorkspace() {
 
     const formData = new FormData();
     formData.append("image", file);
+    formData.append("provider", provider);
+    const started = performance.now();
+    const elapsed = () => ((performance.now() - started) / 1000).toFixed(1) + "s";
+    setScanStats("");
 
     try {
       const res = await fetch("/api/scan", { method: "POST", body: formData });
       const data = (await res.json().catch(() => null)) as {
         titles?: ScannedTitle[];
-        engine?: "grok" | "ollama";
+        model?: string;
+        estimatedUsd?: number;
+        engine?: "openai" | "grok" | "ollama";
         warning?: string;
         error?: string;
       } | null;
@@ -261,6 +270,8 @@ export function ScanWorkspace() {
         throw new Error(data?.error || `Scanner returned an unexpected response (HTTP ${res.status}).`);
       }
 
+      const cost = data.estimatedUsd == null ? "cost unavailable" : "est. US$" + data.estimatedUsd.toFixed(5);
+      setScanStats([data.model ?? data.engine, elapsed(), cost].join(" · "));
       const next = data.titles ?? [];
       setEntries(
         (next.length ? next : [{ title: "", format: "unknown" as const }]).map(newEntry),
@@ -269,6 +280,7 @@ export function ScanWorkspace() {
       setWarning(data.warning ?? null);
       setState("review");
     } catch (err) {
+      setScanStats(provider + " · " + elapsed() + " · cost unavailable");
       setRetryFile(file);
       setError(err instanceof TypeError
         ? "Lost contact with the scanner. Check your connection and try again."
@@ -367,6 +379,17 @@ export function ScanWorkspace() {
           Drop a photo, then crop it or scan the whole image. Review titles and
           mark DVD / Blu-ray / VHS, then save.
         </p>
+        <label className="mt-4 block text-sm">Scan provider
+          <select className="mt-1 block w-full rounded-lg border border-border bg-card p-3"
+            value={provider} disabled={state === "scanning" || !!photo}
+            onChange={event => setProvider(event.target.value)}>
+            <option value="auto">Grok with Ollama fallback</option>
+            <option value="openai">OpenAI · GPT-5 mini</option>
+            <option value="grok">Grok only</option>
+            <option value="ollama">Ollama only</option>
+          </select>
+        </label>
+        {scanStats && <p role="status" className="mt-2 text-sm">{scanStats}</p>}
       </section>
 
       <section
@@ -427,7 +450,7 @@ export function ScanWorkspace() {
 
       {retryFile && state === "idle" && !photo && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="button" onClick={() => void handleFile(retryFile)}>Retry scan</Button>
+          <Button type="button" onClick={() => void handleFile(retryFile)}>Retry with selected provider</Button>
           <Button type="button" variant="outline" onClick={resetReview}>Discard photo</Button>
           <p className="w-full text-sm text-muted-foreground">
             Retry sends the same image, including any crop, as a new request. API charges may apply.
@@ -456,7 +479,7 @@ export function ScanWorkspace() {
               </p>
             </div>
             <span className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs text-primary">
-              {engine === "grok"
+              {engine === "openai" ? "OpenAI — edit anything that looks off" : engine === "grok"
                 ? "Grok Vision — edit anything that looks off"
                 : "Ollama — edit anything that looks off"}
             </span>

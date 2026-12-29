@@ -1,22 +1,32 @@
 import { extractTitlesWithOllama, isOllamaAvailable } from "./ollama";
 import type { ScannedTitle } from "./scan-types";
-import { extractTitlesWithGrok, getXaiApiKey } from "./vision";
+import { extractCloudTitles, getXaiApiKey } from "./vision";
 
-export type ScanEngine = "grok" | "ollama";
+export type ScanEngine = "openai" | "grok" | "ollama";
 
 export async function extractTitlesFromImage(params: {
   buffer: Buffer;
   mimeType: string;
+  provider?: ScanEngine | "auto";
 }): Promise<{
   titles: ScannedTitle[];
   engine: ScanEngine;
   warning?: string;
+  model?: string;
+  estimatedUsd?: number;
 }> {
+  const engine = params.provider;
+  if (engine === "openai" || engine === "grok") {
+    return { ...await extractCloudTitles({ ...params, provider: engine }), engine };
+  }
+  if (engine === "ollama") {
+    return { titles: await extractTitlesWithOllama(params), engine, estimatedUsd: 0 };
+  }
   let warning: string | undefined;
   if (getXaiApiKey()) {
     try {
-      const titles = await extractTitlesWithGrok(params);
-      return { titles, engine: "grok" };
+      const result = await extractCloudTitles({ ...params, provider: "grok" });
+      return { ...result, engine: "grok" };
     } catch (error) {
       warning = error instanceof Error ? error.message : "Grok Vision failed.";
     }
@@ -32,7 +42,7 @@ export async function extractTitlesFromImage(params: {
 
   try {
     const titles = await extractTitlesWithOllama({ buffer: params.buffer });
-    return { titles, engine: "ollama", warning };
+    return { titles, engine: "ollama", estimatedUsd: 0, warning };
   } catch (error) {
     if (!warning) throw error;
     const detail = error instanceof Error ? error.message : "Unknown error";

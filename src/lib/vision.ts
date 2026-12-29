@@ -142,7 +142,13 @@ async function prepareImage(buffer: Buffer) {
   };
 }
 
-const GROK_TIMEOUT_MS = 180_000;
+export function scanTimeout(value: string | undefined, fallback: number) {
+  const seconds = Number(value);
+  return (Number.isInteger(seconds) && seconds >= 1 && seconds <= 600 ? seconds : fallback) * 1000;
+}
+
+const GROK_TIMEOUT_MS = scanTimeout(process.env.GROK_TIMEOUT_SECONDS, 180);
+const OPENAI_TIMEOUT_MS = scanTimeout(process.env.OPENAI_TIMEOUT_SECONDS, 90);
 
 function formatXaiError(error: unknown): string {
   if (error instanceof OpenAI.APIConnectionTimeoutError) {
@@ -174,29 +180,26 @@ function formatXaiError(error: unknown): string {
   return "Unknown Grok API error";
 }
 
-/** Grok vision via xAI. Requires XAI_API_KEY from console.x.ai — not grok.com chat. */
-export async function extractTitlesWithGrok(params: {
+export async function extractCloudTitles(params: {
   buffer: Buffer;
   mimeType: string;
-}): Promise<ScannedTitle[]> {
-  const apiKey = getXaiApiKey();
-  if (!apiKey) {
-    throw new Error("XAI_API_KEY is not set");
-  }
-
-  const model = process.env.XAI_VISION_MODEL?.trim() || "grok-4.7";
-
+  provider: "openai" | "grok";
+}) {
+  const openai = params.provider === "openai";
+  const apiKey = openai ? process.env.OPENAI_API_KEY?.trim() : getXaiApiKey();
+  if (!apiKey) throw new Error(openai ? "Set OPENAI_API_KEY in .env.local and restart the server." : "XAI_API_KEY is not set");
+  const model = openai ? "gpt-5-mini" : process.env.XAI_VISION_MODEL?.trim() || "grok-4.7";
   const client = new OpenAI({
     apiKey,
-    baseURL: "https://api.x.ai/v1",
-    timeout: GROK_TIMEOUT_MS,
+    baseURL: openai ? "https://api.openai.com/v1" : "https://api.x.ai/v1",
+    timeout: openai ? OPENAI_TIMEOUT_MS : GROK_TIMEOUT_MS,
     maxRetries: 0,
   });
 
   const scanId = crypto.randomUUID();
   const start = performance.now();
   function log(event: string, fields: Record<string, unknown>) {
-    console.info("[scan:grok]", JSON.stringify({
+    console.info("[scan:" + params.provider + "]", JSON.stringify({
       scanId, model, event, elapsedMs: Math.round(performance.now() - start), ...fields,
     }));
   }
@@ -208,13 +211,17 @@ export async function extractTitlesWithGrok(params: {
   } catch {
     log("preparation_failed", {});
     throw new Error(
-      "Could not convert that image to JPEG for Grok (try a JPG or PNG).",
+      "Could not convert that image to JPEG (try a JPG or PNG).",
     );
   }
 
   const request = {
     model,
-    temperature: 0.2,
+    ...(openai ? {
+      reasoning_effort: "low" as const,
+      response_format: { type: "json_object" as const },
+      store: false,
+    } : { temperature: 0.2 }),
     messages: [
       {
         role: "user",
@@ -243,20 +250,42 @@ export async function extractTitlesWithGrok(params: {
       promptTokens: data.usage?.prompt_tokens, completionTokens: data.usage?.completion_tokens,
       finishReason: data.choices[0]?.finish_reason,
     });
-    const titles = parseTitles(data.choices[0]?.message?.content ?? "[]", true);
+    const choice = data.choices[0];
+    if (!choice?.message.content || choice.finish_reason !== "stop") {
+      throw new Error("Incomplete scan response. Try a smaller crop.");
+    }
+    if (openai && !Array.isArray(JSON.parse(choice.message.content)?.titles)) {
+      throw new Error("Invalid scan response.");
+    }
+    const titles = parseTitles(choice.message.content, true);
     const recognizedCount = titles.filter(item => item.title.trim()).length;
     log("parsed", {
       entryCount: titles.length,
       recognizedCount,
       unidentifiedCount: titles.length - recognizedCount,
     });
-    return titles;
+    const usage = data.usage;
+    const rates = openai ? [0.25, 0.025, 2] : model === "grok-4.7" ? [2, 0.5, 6] : null;
+    const cached = usage?.prompt_tokens_details?.cached_tokens ?? 0;
+    const estimatedUsd = usage && rates
+      ? ((usage.prompt_tokens - cached) * rates[0] + cached * rates[1] + usage.completion_tokens * rates[2]) / 1e6
+      : undefined;
+    return { titles, model, estimatedUsd };
   } catch (error) {
     log("failed", {
       requestMs: requestMs(),
       status: error instanceof OpenAI.APIError ? error.status ?? null : null,
       errorType: error instanceof Error ? error.constructor.name : "Unknown",
     });
-    throw new Error(formatXaiError(error));
+    if (!openai) throw new Error(formatXaiError(error));
+    if (error instanceof OpenAI.APIConnectionTimeoutError) {
+      throw new Error("OpenAI timed out after " + OPENAI_TIMEOUT_MS / 1000 + " seconds.");
+    }
+    if (error instanceof OpenAI.APIError) {
+      if (error.code === "insufficient_quota") throw new Error("Check your OpenAI API credit balance and project limits.");
+      if (error.status === 401) throw new Error("Check OPENAI_API_KEY in .env.local.");
+      throw new Error(error.status ? "OpenAI request failed (HTTP " + error.status + ")." : "Could not connect to OpenAI.");
+    }
+    throw new Error("Could not read the OpenAI response. Try another crop.");
   }
 }
