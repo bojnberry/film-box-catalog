@@ -30,7 +30,7 @@ Title rules:
 
 const GROK_SCAN_PROMPT = `Identify the physical movies and TV releases being photographed. Read printed disc labels, front covers, case spines and VHS labels, including rotated or upside-down text.
 If one disc or cover fills the frame, read its title and format directly. Ignore incidental fragments of other cases at the edges or behind it.
-For a shelf or stack, include every item in the main group in physical order, top to bottom and left to right. Keep separate copies even when titles repeat. Count a disc and its own case once. Bilingual titles on one item are one entry.
+Look for seams, separate catalogue numbers and repeating logos even on adjacent white or similarly coloured spines. Keep separate cases distinct. For a shelf or stack, include every item in the main group in physical order, top to bottom and left to right. Keep separate copies even when titles repeat. Count a disc and its own case once. Bilingual titles on one item are one entry.
 Use the text on each item, including season or part numbers. Do not borrow a title from an adjacent case. Use DVD or Blu-ray markings to determine format. If a main item's title is illegible, return UNREADABLE in its position with low confidence. Never add placeholders for incidental background fragments.
 Return JSON only: {"shelfFormat":"unknown","titles":[{"title":"Movie title","format":"dvd","confidence":"high"}]}.
 Confidence is high, medium, or low. Format is dvd, bluray (including 4K), vhs, or unknown. Use unknown for a mixed shelf.`;

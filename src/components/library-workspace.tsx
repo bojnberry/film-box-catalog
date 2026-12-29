@@ -428,7 +428,10 @@ export function LibraryWorkspace() {
         </div>
 
         {selected.size > 0 && (
+          <>
+          <p className="text-sm text-muted-foreground">Format edits affect every film in a shared case. Removing a film leaves its companions in the library.</p>
           <BulkToolbar disabled={saving || loading || !selectedIds.length} onApply={(action) => void applyBulk(action)} />
+          </>
         )}
 
         {loading ? (
@@ -471,7 +474,7 @@ export function LibraryWorkspace() {
                       href={`/library/${movie.id}`}
                       className="block truncate text-foreground hover:text-primary hover:underline"
                     >
-                      {movie.title}{movie.year ? ` (${movie.year})` : ""}
+                      {movie.title}{movie.caseId && " · Multi-film case"}{movie.year ? ` (${movie.year})` : ""}
                     </Link>
                     {(movie.editionName || movie.distributor || movie.barcode || movie.catalogueNumber || movie.region) && (
                       <p className="mt-1 break-words text-xs text-muted-foreground">

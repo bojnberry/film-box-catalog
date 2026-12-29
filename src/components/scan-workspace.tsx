@@ -1,6 +1,7 @@
 "use client";
 
 import { ScanCrop } from "@/components/scan-crop";
+import { SplitFilms } from "@/components/split-films";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Trash2, Upload } from "lucide-react";
@@ -496,6 +497,12 @@ export function ScanWorkspace() {
                       </Button>
                     </div>
                   </div>
+                  <SplitFilms title={entry.title} format={entry.format} disabled={!editable}
+                    onSaved={ids => {
+                      setEntries(rows => rows.filter(row => row.id !== entry.id));
+                      setSaveMessage(`Saved ${ids.length} films.`);
+                      if (entries.length === 1) setState("saved");
+                    }} />
                   {needsTitleReview(entry) && !entry.accepted && (
                     <p className="text-sm font-semibold text-warning">
                       {entry.title ? `${entry.confidence === "low" ? "Low" : "Medium"} confidence` : "Title unreadable — enter title"}

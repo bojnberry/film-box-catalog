@@ -19,9 +19,9 @@ export function libraryCsv(movies: MovieListItem[]): string {
     movie.watched ? "Yes" : "No", movie.watchedAt?.toISOString() ?? null,
     movie.genres.join("; "), movie.tags.join("; "), movie.imdbId, movie.imdbUrl,
     movie.source, movie.createdAt.toISOString(), JSON.stringify(movie.genres), JSON.stringify(movie.tags),
-    ...EDITION_FIELDS.map(([key]) => movie[key]),
+    ...EDITION_FIELDS.map(([key]) => movie[key]), movie.caseId,
   ]);
-  return serializeCsv([...headers, ...labelHeaders, ...EDITION_FIELDS.map(([, , label]) => label)], rows);
+  return serializeCsv([...headers, ...labelHeaders, ...EDITION_FIELDS.map(([, , label]) => label), "Shared case ID"], rows);
 }
 
 
@@ -132,7 +132,7 @@ export function parseLibraryCsv(text: string): LibraryCsvCopy[] {
       [key, cell(label).trim() || null],
     )) as EditionDetails;
     return {
-      ...edition, id, title, normalizedTitle, format, source, imdbId,
+      ...edition, caseId: cell("Shared case ID").trim() || null, id, title, normalizedTitle, format, source, imdbId,
       year: cell("Release year") || null,
       watched: watched === "yes",
       watchedAt: cell("Watched at (UTC)") ? date("Watched at (UTC)") : null,

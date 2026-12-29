@@ -11,6 +11,7 @@ export const movies = sqliteTable(
   "movies",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
+    caseId: text("case_id"),
     title: text("title").notNull(),
     normalizedTitle: text("normalized_title").notNull(),
     format: text("format", {

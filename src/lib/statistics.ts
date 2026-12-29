@@ -26,7 +26,7 @@ function ranked(ranking: Ranking) {
 export function collectionStatistics() {
   const db = getDb();
   const copies = db.select({
-    id: movies.id, imdbId: movies.imdbId, title: movies.normalizedTitle, display: movies.title,
+    id: movies.id, caseId: movies.caseId, imdbId: movies.imdbId, title: movies.normalizedTitle, display: movies.title,
     year: movies.year, format: movies.format,
   }).from(movies).all();
   const labels = genresForMovies(copies.map(({ id }) => id));
@@ -44,11 +44,14 @@ export function collectionStatistics() {
   let withDirectors = 0;
 
   const catalogue = [];
+  const cases = new Set<string>();
   for (const copy of copies) {
-    formats[copy.format]++;
+    const caseKey = copy.caseId ?? `single:${copy.id}`;
+    if (!cases.has(caseKey)) formats[copy.format]++;
+    cases.add(caseKey);
     // Keep ambiguous copies separate, just as the library does for possible matches.
     const film = copy.imdbId || (copy.year ? JSON.stringify([copy.title, copy.year]) : `copy:${copy.id}`);
-    catalogue.push({ key: film, id: copy.id, title: copy.display, year: copy.year, format: copy.format });
+    catalogue.push({ caseKey, key: film, id: copy.id, title: copy.display, year: copy.year, format: copy.format });
     count(genres, film, labels.get(copy.id) ?? []);
     if (films.has(film)) continue;
     films.add(film);
@@ -66,7 +69,7 @@ export function collectionStatistics() {
   }
 
   return {
-    catalogue, copies: copies.length, films: films.size, formats,
+    catalogue, copies: cases.size, films: films.size, formats,
     genres: ranked(genres), actors: ranked(actors), directors: ranked(directors),
     actresses: ranked(actresses), allCast: ranked(allCast), withCast,
     castMissing: pendingCast().length, tmdbConfigured: hasTmdb(),

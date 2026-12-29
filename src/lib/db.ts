@@ -61,11 +61,26 @@ function migrate(sqlite: InstanceType<typeof Database>) {
     sqlite.exec(`ALTER TABLE movies ADD COLUMN year TEXT`);
   }
 
+  if (!afterFormat.has("case_id")) sqlite.exec("ALTER TABLE movies ADD COLUMN case_id TEXT");
   for (const [, column] of EDITION_FIELDS) {
     if (!afterFormat.has(column)) sqlite.exec(`ALTER TABLE movies ADD COLUMN ${column} TEXT`);
   }
 
   sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS movies_case_idx ON movies(case_id);
+    CREATE TRIGGER IF NOT EXISTS sync_case_details
+    AFTER UPDATE OF format, distributor, edition_name, barcode, catalogue_number, region, edition_notes ON movies
+    WHEN NEW.case_id IS NOT NULL AND (
+      OLD.format IS NOT NEW.format OR OLD.distributor IS NOT NEW.distributor OR
+      OLD.edition_name IS NOT NEW.edition_name OR OLD.barcode IS NOT NEW.barcode OR
+      OLD.catalogue_number IS NOT NEW.catalogue_number OR OLD.region IS NOT NEW.region OR
+      OLD.edition_notes IS NOT NEW.edition_notes
+    )
+    BEGIN
+      UPDATE movies SET format=NEW.format, distributor=NEW.distributor, edition_name=NEW.edition_name,
+        barcode=NEW.barcode, catalogue_number=NEW.catalogue_number, region=NEW.region,
+        edition_notes=NEW.edition_notes WHERE case_id=NEW.case_id AND id<>NEW.id;
+    END;
     CREATE TABLE IF NOT EXISTS tmdb_cast (
       imdb_id TEXT PRIMARY KEY NOT NULL,
       people TEXT NOT NULL
@@ -104,7 +119,7 @@ function migrate(sqlite: InstanceType<typeof Database>) {
 }
 
 // A Next.js hot reload can retain the old connection across schema upgrades.
-const schemaRevision = 3;
+const schemaRevision = 4;
 
 const globalForDb = globalThis as unknown as {
   __movieBoxDatabase?: {

@@ -33,7 +33,7 @@ export type MovieListItem = Movie & {
   imdbUrl: string | null;
 };
 
-export type MovieDetail = MovieListItem;
+export type MovieDetail = MovieListItem & { companions?: { id: number; title: string }[] };
 
 export type LibraryMovie = MovieListItem & {
   ownership: { confirmed: FormatCounts; possible: FormatCounts };
@@ -282,7 +282,12 @@ export function getMovie(id: number): MovieDetail | null {
   const db = getDb();
   const row = db.select().from(movies).where(eq(movies.id, id)).get();
   if (!row) return null;
-  return attachMeta([row])[0] ?? null;
+  const detail = attachMeta([row])[0];
+  if (!detail) return null;
+  if (!row.caseId) return detail;
+  const companions = db.select({ id: movies.id, title: movies.title }).from(movies)
+    .where(eq(movies.caseId, row.caseId)).all().filter(other => other.id !== id);
+  return { ...detail, companions };
 }
 
 export function listGenres(): Genre[] {
@@ -302,7 +307,12 @@ export function restoreLibraryCopies(copies: LibraryCsvCopy[]) {
       ...copies.filter(({ id }) => !usedIds.has(id)),
       ...copies.filter(({ id }) => usedIds.has(id)),
     ];
+    const groups = new Map<string, string>();
     for (const { id, genres, tags, ...copy } of ordered) {
+      if (copy.caseId) {
+        if (!groups.has(copy.caseId)) groups.set(copy.caseId, crypto.randomUUID());
+        copy.caseId = groups.get(copy.caseId)!;
+      }
       const row = db.insert(movies).values({
         ...copy, id: usedIds.has(id) ? undefined : id,
       }).returning({ id: movies.id }).get();
@@ -317,6 +327,7 @@ export async function addMovies(
   items: MovieInput[],
   source: "scan" | "manual",
   token?: unknown,
+  split?: { shared: boolean; existingId?: number; expectedTitle: string },
 ) {
   const prepared = items.flatMap((item, index) => {
     const title = item.title.trim();
@@ -347,18 +358,30 @@ export async function addMovies(
 
   const db = getDb();
   return db.transaction(() => {
-    const warnings = findDuplicateWarnings(db.select().from(movies).all(), changes);
-    const confirmation = requireConfirmation(["add", source, items, changes], token, warnings);
+    const original = split?.existingId ? getMovie(split.existingId) : null;
+    if (split && (changes.length < 2 || changes.length !== items.length ||
+      (split.existingId && (!original || original.caseId || original.title !== split.expectedTitle ||
+        original.format !== changes[0].format)))) {
+      throw new Error("Stale or invalid split");
+    }
+    const existing = db.select().from(movies).all().filter(row => row.id !== original?.id);
+    const warnings = findDuplicateWarnings(existing, changes);
+    const confirmation = requireConfirmation(["add", source, items, changes, split], token, warnings);
     if (confirmation) return { confirmation };
-    const inserted = changes.map(({ title, normalizedTitle, format, imdbId, year }) => {
-      const row = db.insert(movies)
-        .values({ title, normalizedTitle, format, source, imdbId, year })
-        .returning()
-        .get();
+    const caseId = split?.shared ? crypto.randomUUID() : null;
+    const edition = original && caseId
+      ? Object.fromEntries(EDITION_FIELDS.map(([key]) => [key, original[key]])) : {};
+    const inserted = changes.map(({ title, normalizedTitle, format, imdbId, year }, index) => {
+      const fields = { title, normalizedTitle, format, source: original?.source ?? source, imdbId, year, caseId };
+      const row = original && index === 0
+        ? db.update(movies).set(fields).where(eq(movies.id, original.id)).returning().get()
+        : db.insert(movies).values({ ...fields, ...edition, createdAt: original?.createdAt }).returning().get();
+      if (!row) throw new Error("Movie no longer exists");
+
       const lookup = metadata.get(title);
       if (lookup) saveCredits(lookup);
       const genreNames = lookup?.genres ?? [];
-      if (genreNames.length) setMovieGenres(row.id, genreNames);
+      if (genreNames.length || (original && index === 0)) setMovieGenres(row.id, genreNames);
       return row;
     });
     const skipped = items.filter((item) => !normalizeTitle(item.title)).map((item) => item.title);
@@ -488,7 +511,8 @@ export function patchMovie(id: number, patch: MoviePatch, token?: unknown) {
     if (patch.format !== undefined) {
       const warnings = patch.format === current.format ? [] : findDuplicateWarnings(
         db.select().from(movies).all(),
-        [{ ...current, format: patch.format }],
+        (current.caseId ? db.select().from(movies).where(eq(movies.caseId, current.caseId)).all() : [current])
+          .map(row => ({ ...row, format: patch.format! })),
       );
       const confirmation = requireConfirmation(["patch", id, patch, current.format], token, warnings);
       if (confirmation) return { confirmation };
@@ -512,6 +536,14 @@ export function modifyMovies(ids: number[], action: BulkAction, token?: unknown)
     if (selected.some((movie) => !movie)) return { missing: true };
     const copies = selected.filter((movie): movie is Movie => Boolean(movie));
 
+    if (action.type === "change-format") {
+      const groups = copies.flatMap(row => row.caseId ? [row.caseId] : []);
+      if (groups.length) {
+        for (const row of db.select().from(movies).where(inArray(movies.caseId, groups)).all()) {
+          if (!orderedIds.includes(row.id)) copies.push(row);
+        }
+      }
+    }
     if (action.type === "change-format" || action.type === "delete") {
       const changes = action.type === "change-format"
         ? copies.filter((copy) => copy.format !== action.format)

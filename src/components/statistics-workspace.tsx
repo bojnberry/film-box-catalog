@@ -16,11 +16,18 @@ function FilmList({ stats, selection, close }: {
   const ref = useRef<HTMLDialogElement>(null);
   const keys = selection.keys && new Set(selection.keys);
   const seen = new Set<string>();
+  const caseTitles = new Map<string, string[]>();
+  if (selection.copies) for (const row of stats.catalogue) {
+    const titles = caseTitles.get(row.caseKey) ?? [];
+    titles.push(row.title);
+    caseTitles.set(row.caseKey, titles);
+  }
   const rows = stats.catalogue.filter(row => {
     if (selection.format && selection.format !== row.format) return false;
     if (keys && !keys.has(row.key)) return false;
-    if (!selection.copies && seen.has(row.key)) return false;
-    seen.add(row.key);
+    const key = selection.copies ? row.caseKey : row.key;
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   }).sort((a, b) => a.title.localeCompare(b.title, "en") ||
     String(a.year ?? "").localeCompare(String(b.year ?? "")) || a.id - b.id);
@@ -43,7 +50,9 @@ function FilmList({ stats, selection, close }: {
           <li key={row.id}>
             <Link href={`/library/${row.id}`} prefetch={false}
               className="flex min-h-12 items-center justify-between gap-3 py-2 hover:underline">
-              <span className="wrap-anywhere">{row.title}{row.year && ` (${row.year})`}</span>
+              <span className="wrap-anywhere">{selection.copies && (caseTitles.get(row.caseKey)?.length ?? 0) > 1
+                ? caseTitles.get(row.caseKey)?.join(" · ")
+                : row.title + (row.year ? ` (${row.year})` : "")}</span>
               <span className="shrink-0 text-sm text-primary">{FORMAT_LABELS[row.format]} ›</span>
             </Link>
           </li>
@@ -193,7 +202,7 @@ export function StatisticsWorkspace() {
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                Select a total or a ranked name to see its titles. Formats count every copy. Each film counts once per genre, actor or director.
+                Select a total or a ranked name to see its titles. Formats count physical cases. A multi-film case counts once. Each film counts once per genre, actor or director.
                 Copies match by IMDb ID or, when unlinked, by title and year. Unlinked copies without a year count separately.
               </p>
               <section className="space-y-2 rounded-xl border border-border bg-card p-4 text-sm">

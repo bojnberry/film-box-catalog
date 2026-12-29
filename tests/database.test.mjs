@@ -409,3 +409,37 @@ test("an IMDb title link survives enrichment for a copy catalogued under an alte
   assert.deepEqual(stats.actors.map(({ name }) => name), ["First Actor", "Second Actor"]);
   assert.deepEqual(stats.directors, []);
 });
+
+test("split separate cases or one shared edition, retaining independent films and CSV groups", async context => {
+  const dir = mkdtempSync(join(tmpdir(), "film-split-"));
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  process.env.SQLITE_PATH = join(dir, "movies.db");
+  context.mock.method(globalThis, "fetch", async () => Response.json({ Response: "False" }));
+  const { addMovies, getMovie, listMovies, updateMovie, restoreLibraryCopies } = jiti("../src/lib/movies.ts");
+  const { collectionStatistics } = jiti("../src/lib/statistics.ts");
+  const { libraryCsv, parseLibraryCsv } = jiti("../src/lib/library-csv.ts");
+  const dvd = title => ({ title, format: "dvd" });
+  const original = "Hairspray / Dinner with Friends";
+  const existingId = (await addMovies([dvd(original)], "scan")).inserted[0].id;
+  updateMovie(existingId, { watched: true, tags: ["keep"] });
+  await addMovies([dvd("Hairspray"), dvd("Dinner with Friends")], "scan", undefined,
+    { shared: false, existingId, expectedTitle: original });
+  assert.equal(getMovie(existingId).watched, true);
+  assert.deepEqual(getMovie(existingId).tags, ["keep"]);
+  assert.equal(collectionStatistics().copies, 2);
+  const items = ["Face/Off", "Two", "Three"].map(dvd);
+  const result = await addMovies(items, "scan", undefined, { shared: true, expectedTitle: "Triple" });
+  const [a,b] = result.inserted;
+  assert.equal(getMovie(a.id).title, "Face/Off");
+  assert.equal(getMovie(a.id).companions.length, 2);
+  updateMovie(a.id, { watched: true, distributor: "Test" });
+  assert.equal(getMovie(b.id).watched, false);
+  assert.equal(getMovie(b.id).distributor, "Test");
+  assert.equal(collectionStatistics().copies, 3);
+  assert.equal(collectionStatistics().films, 5);
+  assert.equal(collectionStatistics().formats.dvd, 3);
+  const backup = libraryCsv(listMovies());
+  restoreLibraryCopies(parseLibraryCsv(backup));
+  assert.equal(collectionStatistics().copies, 6);
+  assert.equal(getMovie(a.id).companions.length, 2);
+});

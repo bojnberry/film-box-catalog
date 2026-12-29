@@ -1,5 +1,6 @@
 "use client";
 
+import { SplitFilms } from "@/components/split-films";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, Loader2, Trash2 } from "lucide-react";
@@ -12,6 +13,8 @@ import { EDITION_FIELDS, type EditionDetails } from "@/lib/edition";
 import { FORMAT_LABELS, type MediaFormat } from "@/lib/format";
 
 type MovieDetail = EditionDetails & {
+  caseId?: string | null;
+  companions?: { id: number; title: string }[];
   id: number;
   title: string;
   format: MediaFormat;
@@ -171,6 +174,17 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
           {FORMAT_LABELS[movie.format]} · added {formatDisplayDate(movie.createdAt)}
         </p>
       </div>
+
+      {movie.caseId ? (
+        <section className="rounded-xl border border-border bg-card p-4">
+          <h2 className="font-semibold">Multi-film case</h2>
+          <p>Format and edition edits apply to this entire case. Watched status and deletion apply only to this film.</p>
+          {movie.companions?.map(other => (
+            <Link key={other.id} className="block py-2 text-primary underline" href={`/library/${other.id}`}>{other.title}</Link>
+          ))}
+        </section>
+      ) : <SplitFilms title={movie.title} format={movie.format} existingId={movie.id}
+        disabled={saving} onSaved={() => window.location.reload()} />}
 
       {error ? (
         <p
