@@ -199,7 +199,7 @@ export async function extractCloudTitles(params: {
   const openai = params.provider === "openai";
   const apiKey = openai ? process.env.OPENAI_API_KEY?.trim() : getXaiApiKey();
   if (!apiKey) throw new Error(openai ? "Set OPENAI_API_KEY in .env.local and restart the server." : "XAI_API_KEY is not set");
-  const model = openai ? process.env.OPENAI_VISION_MODEL?.trim() || "gpt-5-mini" : process.env.XAI_VISION_MODEL?.trim() || "grok-4.7";
+  const model = openai ? process.env.OPENAI_VISION_MODEL?.trim() || "gpt-5.4-mini" : process.env.XAI_VISION_MODEL?.trim() || "grok-4.7";
   const client = new OpenAI({
     apiKey,
     baseURL: openai ? "https://api.openai.com/v1" : "https://api.x.ai/v1",
@@ -276,7 +276,10 @@ export async function extractCloudTitles(params: {
       unidentifiedCount: titles.length - recognizedCount,
     });
     const usage = data.usage;
-    const rates = openai ? (model === "gpt-5-mini" ? [0.25, 0.025, 2] : null) : model === "grok-4.7" ? [2, 0.5, 6] : null;
+    const rates = openai
+      ? model === "gpt-5.4-mini" ? [0.75, 0.075, 4.5]
+        : model === "gpt-5-mini" ? [0.25, 0.025, 2] : null
+      : model === "grok-4.7" ? [2, 0.5, 6] : null;
     const cached = usage?.prompt_tokens_details?.cached_tokens ?? 0;
     const estimatedUsd = usage && rates
       ? ((usage.prompt_tokens - cached) * rates[0] + cached * rates[1] + usage.completion_tokens * rates[2]) / 1e6
