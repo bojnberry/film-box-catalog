@@ -10,7 +10,7 @@ import { useOperationConfirmation } from "@/components/operation-confirmation";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { confirmedRequest, MatchRequired } from "@/lib/confirmed-request";
+import { confirmedRequest } from "@/lib/confirmed-request";
 import { FORMAT_LABELS, MEDIA_FORMATS, type MediaFormat } from "@/lib/format";
 import { REVIEW_LABELS, scanReviewCsv, type ScanComparison } from "@/lib/scan-review";
 import { normalizeTitle } from "@/lib/normalize";
@@ -242,6 +242,13 @@ export function ScanWorkspace() {
       const data = await confirmedRequest<{ insertedCount: number; skippedCount: number }>(
         "/api/movies", "POST", { movies: cleaned, source: "scan" },
         (confirmation) => confirm(confirmation, cleaned.length),
+        (titles, message) => {
+          const unresolved = new Set(titles);
+          setEntries(rows => rows.map(row =>
+            selectedIds.has(row.id) && row.imdbId === undefined && unresolved.has(row.title.trim())
+              ? { ...row, ambiguous: true } : row));
+          setError(message);
+        },
       );
       if (!data) {
         setState("review");
@@ -258,10 +265,6 @@ export function ScanWorkspace() {
       setSaveMessage(added + skipped + remainingMessage);
       setState(remaining.length ? "review" : "saved");
     } catch (err) {
-      if (err instanceof MatchRequired) {
-        setEntries(rows => rows.map(row => selectedIds.has(row.id) && row.imdbId === undefined && err.titles.includes(row.title.trim())
-          ? { ...row, ambiguous: true } : row));
-      }
       setError(err instanceof Error ? err.message : "Save failed.");
       setState("review");
     } finally {
