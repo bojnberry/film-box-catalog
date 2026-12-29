@@ -1,12 +1,60 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FORMAT_LABELS, MEDIA_FORMATS } from "@/lib/format";
 import type { Statistics } from "@/lib/statistics";
 
-function Ranking({ title, rows, coverage }: {
+type Selection = { name: string; keys?: string[]; format?: typeof MEDIA_FORMATS[number]; copies?: boolean };
+
+function FilmList({ stats, selection, close }: {
+  stats: Statistics;
+  selection: Selection;
+  close: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const keys = selection.keys && new Set(selection.keys);
+  const seen = new Set<string>();
+  const rows = stats.catalogue.filter(row => {
+    if (selection.format && selection.format !== row.format) return false;
+    if (keys && !keys.has(row.key)) return false;
+    if (!selection.copies && seen.has(row.key)) return false;
+    seen.add(row.key);
+    return true;
+  }).sort((a, b) => a.title.localeCompare(b.title, "en") ||
+    String(a.year ?? "").localeCompare(String(b.year ?? "")) || a.id - b.id);
+
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+
+  return (
+    <dialog ref={ref} aria-labelledby="stat-heading" onCancel={close}
+      className="m-auto max-h-[85dvh] w-[92vw] max-w-lg overflow-y-auto rounded-xl border border-border bg-card text-foreground backdrop:bg-scrim/70">
+      <div className="sticky top-0 flex items-center justify-between gap-3 border-b border-border bg-card p-4">
+        <h2 id="stat-heading" className="text-lg font-semibold">{selection.name} ({rows.length})</h2>
+        <Button variant="outline" onClick={close}>Close</Button>
+      </div>
+      <ul className="divide-y divide-border px-4">
+        {rows.map(row => (
+          <li key={row.id}>
+            <Link href={`/library/${row.id}`} prefetch={false}
+              className="flex min-h-12 items-center justify-between gap-3 py-2 hover:underline">
+              <span className="wrap-anywhere">{row.title}{row.year && ` (${row.year})`}</span>
+              <span className="shrink-0 text-sm text-primary">{FORMAT_LABELS[row.format]} ›</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </dialog>
+  );
+}
+
+function Ranking({ title, rows, coverage, select }: {
+  select: (selection: Selection) => void;
   title: string;
   rows: Statistics["genres"];
   coverage?: number;
@@ -19,11 +67,14 @@ function Ranking({ title, rows, coverage }: {
       )}
       {!rows.length && <p className="mt-4 text-muted-foreground">No {title} recorded yet.</p>}
       <ol className="mt-3 divide-y divide-border">
-        {rows.map(({ name, count }, index) => (
-          <li key={name} className="flex items-center gap-3 py-2 tabular-nums">
+        {rows.map(({ name, count, keys }, index) => (
+          <li key={name}>
+            <button type="button" onClick={() => select({ name, keys })}
+              className="flex min-h-12 w-full items-center gap-3 py-2 text-left tabular-nums hover:bg-hover-surface">
             <span className="w-5 text-right text-sm text-muted-foreground">{index + 1}</span>
             <span className="flex-1 wrap-anywhere">{name}</span>
-            <span className="font-semibold text-primary">{count}</span>
+            <span className="font-semibold text-primary">{count} ›</span>
+            </button>
           </li>
         ))}
       </ol>
@@ -32,6 +83,7 @@ function Ranking({ title, rows, coverage }: {
 }
 
 export function StatisticsWorkspace() {
+  const [selection, select] = useState<Selection | null>(null);
   const [stats, setStats] = useState<Statistics>();
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState("");
@@ -93,30 +145,34 @@ export function StatisticsWorkspace() {
       ) : <p role="status">Loading statistics…</p>)}
       {stats && (
         <>
-          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          {selection && <FilmList stats={stats} selection={selection} close={() => select(null)} />}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             {[
-              ["Distinct films", stats.films],
-              ["Total copies", stats.copies],
-              ...MEDIA_FORMATS.map((format) => [FORMAT_LABELS[format], stats.formats[format]]),
-            ].map(([label, count]) => (
-              <div key={label} className="rounded-xl border border-border bg-card p-4">
-                <dt className="text-sm text-muted-foreground">{label}</dt>
-                <dd className="text-3xl font-semibold tabular-nums text-primary">{count.toLocaleString()}</dd>
-              </div>
+              { name: "Distinct films", count: stats.films },
+              { name: "Total copies", count: stats.copies, copies: true },
+              ...MEDIA_FORMATS.map(format => ({
+                name: FORMAT_LABELS[format], count: stats.formats[format], format, copies: true,
+              })),
+            ].map(item => (
+              <button type="button" key={item.name} disabled={!item.count} onClick={() => select(item)}
+                className="rounded-xl border border-border bg-card p-4 text-left enabled:hover:bg-hover-surface">
+                <span className="block text-sm text-muted-foreground">{item.name}</span>
+                <span className="text-3xl font-semibold tabular-nums text-primary">{item.count.toLocaleString()}</span>
+              </button>
             ))}
-          </dl>
+          </div>
           {stats.copies === 0 ? (
             <p>Your library is empty. <Link className="text-primary underline" href="/">Scan a shelf</Link></p>
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                Formats count every copy. Each film counts once per genre, actor or director.
+                Select a total or a ranked name to see its titles. Formats count every copy. Each film counts once per genre, actor or director.
                 Copies match by IMDb ID or, when unlinked, by title and year. Unlinked copies without a year count separately.
               </p>
               <div className="grid gap-4 lg:grid-cols-3">
-                <Ranking title="genres" rows={stats.genres} />
-                <Ranking title="actors" rows={stats.actors} coverage={stats.withActors} />
-                <Ranking title="directors" rows={stats.directors} coverage={stats.withDirectors} />
+                <Ranking select={select} title="genres" rows={stats.genres} />
+                <Ranking select={select} title="actors" rows={stats.actors} coverage={stats.withActors} />
+                <Ranking select={select} title="directors" rows={stats.directors} coverage={stats.withDirectors} />
               </div>
               <section className="space-y-2 rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
                 <p>Actor and director counts use the names listed by OMDb for films linked to IMDb.</p>

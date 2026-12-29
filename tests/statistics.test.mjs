@@ -39,10 +39,13 @@ test("statistics count every format but rank each film once across copies and pr
   assert.equal(stats.copies, 6);
   assert.equal(stats.films, 4);
   assert.deepEqual(stats.formats, { dvd: 2, bluray: 1, vhs: 2, unknown: 1 });
-  assert.deepEqual(stats.genres, [
+  assert.deepEqual(stats.genres.map(({ name, count }) => ({ name, count })), [
     { name: "Comedy", count: 2 }, { name: "Drama", count: 1 }, { name: "Romance", count: 1 },
   ]);
-  assert.deepEqual(stats.actors, [{ name: "Ford", count: 1 }, { name: "Hepburn", count: 1 }]);
+  assert.deepEqual(stats.actors.map(({ name, count }) => ({ name, count })), [{ name: "Ford", count: 1 }, { name: "Hepburn", count: 1 }]);
+  assert.deepEqual(stats.directors.find(row => row.name === "Wilder").keys, ["tt0047437"]);
+  assert.deepEqual(stats.genres[0].keys.sort(), ["tt0047437", "tt0114319"]);
+  assert.equal(stats.catalogue.filter(row => row.key === "tt0047437").length, 2);
   assert.equal(stats.withDirectors, 2);
   assert.equal(stats.missing, 0);
 });
@@ -73,6 +76,7 @@ test("fills missing credits once per IMDb ID, skipping unavailable titles and re
   assert.equal(calls.mock.callCount(), 12);
   assert.equal(stats.missing, 1);
   assert.equal(stats.actors.length, 10);
-  assert.deepEqual(stats.actors[0], { name: "Star", count: 11 });
+  assert.equal(stats.actors[0].name, "Star");
+  assert.equal(stats.actors[0].keys.length, 11);
   assert.deepEqual(stats.directors.map((entry) => entry.count), [11, 11]);
 });

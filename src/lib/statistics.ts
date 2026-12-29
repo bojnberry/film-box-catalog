@@ -18,7 +18,7 @@ function count(ranking: Ranking, film: string, names: string[]) {
 }
 
 function topTen(ranking: Ranking) {
-  return Array.from(ranking.values(), ({ name, films }) => ({ name, count: films.size }))
+  return Array.from(ranking.values(), ({ name, films }) => ({ name, count: films.size, keys: [...films] }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "en"))
     .slice(0, 10);
 }
@@ -26,7 +26,7 @@ function topTen(ranking: Ranking) {
 export function collectionStatistics() {
   const db = getDb();
   const copies = db.select({
-    id: movies.id, imdbId: movies.imdbId, title: movies.normalizedTitle,
+    id: movies.id, imdbId: movies.imdbId, title: movies.normalizedTitle, display: movies.title,
     year: movies.year, format: movies.format,
   }).from(movies).all();
   const labels = genresForMovies(copies.map(({ id }) => id));
@@ -39,10 +39,12 @@ export function collectionStatistics() {
   let withActors = 0;
   let withDirectors = 0;
 
+  const catalogue = [];
   for (const copy of copies) {
     formats[copy.format]++;
     // Keep ambiguous copies separate, just as the library does for possible matches.
     const film = copy.imdbId || (copy.year ? JSON.stringify([copy.title, copy.year]) : `copy:${copy.id}`);
+    catalogue.push({ key: film, id: copy.id, title: copy.display, year: copy.year, format: copy.format });
     count(genres, film, labels.get(copy.id) ?? []);
     if (films.has(film)) continue;
     films.add(film);
@@ -55,7 +57,7 @@ export function collectionStatistics() {
   }
 
   return {
-    copies: copies.length, films: films.size, formats,
+    catalogue, copies: copies.length, films: films.size, formats,
     genres: topTen(genres), actors: topTen(actors), directors: topTen(directors),
     withActors, withDirectors, missing: missingCredits().length, configured: isOmdbConfigured(),
   };
