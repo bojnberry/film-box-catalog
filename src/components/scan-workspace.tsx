@@ -217,7 +217,8 @@ export function ScanWorkspace() {
 
     try {
       const data = await confirmedRequest<{ insertedCount: number; skippedCount: number }>(
-        "/api/movies", "POST", { movies: cleaned, source: "scan" }, confirm,
+        "/api/movies", "POST", { movies: cleaned, source: "scan" },
+        (confirmation) => confirm(confirmation, cleaned.length),
       );
       if (!data) {
         setState("review");
