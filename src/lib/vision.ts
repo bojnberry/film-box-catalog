@@ -142,6 +142,17 @@ async function prepareImage(buffer: Buffer) {
   };
 }
 
+function safeCode(code: unknown) {
+  return typeof code === "string" && /^[a-z_]{1,64}$/.test(code) ? code : "unspecified";
+}
+
+function accessMessage(model: string, status: number, code: unknown) {
+  const prefix = "OpenAI HTTP " + status + " (" + safeCode(code) + ") for " + model + ". ";
+  if (code === "model_not_found") return prefix + "Check the model name and this project's model access.";
+  if (status === 403) return prefix + "Check the project's model access and the key's Chat Completions permission.";
+  return prefix + "Check the model and Chat Completions endpoint. See server logs for the request ID.";
+}
+
 export function scanTimeout(value: string | undefined, fallback: number) {
   const seconds = Number(value);
   return (Number.isInteger(seconds) && seconds >= 1 && seconds <= 600 ? seconds : fallback) * 1000;
@@ -188,7 +199,7 @@ export async function extractCloudTitles(params: {
   const openai = params.provider === "openai";
   const apiKey = openai ? process.env.OPENAI_API_KEY?.trim() : getXaiApiKey();
   if (!apiKey) throw new Error(openai ? "Set OPENAI_API_KEY in .env.local and restart the server." : "XAI_API_KEY is not set");
-  const model = openai ? "gpt-5-mini" : process.env.XAI_VISION_MODEL?.trim() || "grok-4.7";
+  const model = openai ? process.env.OPENAI_VISION_MODEL?.trim() || "gpt-5-mini" : process.env.XAI_VISION_MODEL?.trim() || "grok-4.7";
   const client = new OpenAI({
     apiKey,
     baseURL: openai ? "https://api.openai.com/v1" : "https://api.x.ai/v1",
@@ -265,7 +276,7 @@ export async function extractCloudTitles(params: {
       unidentifiedCount: titles.length - recognizedCount,
     });
     const usage = data.usage;
-    const rates = openai ? [0.25, 0.025, 2] : model === "grok-4.7" ? [2, 0.5, 6] : null;
+    const rates = openai ? (model === "gpt-5-mini" ? [0.25, 0.025, 2] : null) : model === "grok-4.7" ? [2, 0.5, 6] : null;
     const cached = usage?.prompt_tokens_details?.cached_tokens ?? 0;
     const estimatedUsd = usage && rates
       ? ((usage.prompt_tokens - cached) * rates[0] + cached * rates[1] + usage.completion_tokens * rates[2]) / 1e6
@@ -275,6 +286,9 @@ export async function extractCloudTitles(params: {
     log("failed", {
       requestMs: requestMs(),
       status: error instanceof OpenAI.APIError ? error.status ?? null : null,
+      ...(openai && error instanceof OpenAI.APIError ? {
+        code: safeCode(error.code), requestId: error.requestID,
+      } : {}),
       errorType: error instanceof Error ? error.constructor.name : "Unknown",
     });
     if (!openai) throw new Error(formatXaiError(error));
@@ -282,6 +296,9 @@ export async function extractCloudTitles(params: {
       throw new Error("OpenAI timed out after " + OPENAI_TIMEOUT_MS / 1000 + " seconds.");
     }
     if (error instanceof OpenAI.APIError) {
+      if (error.status === 404 || error.status === 403) {
+        throw new Error(accessMessage(model, error.status, error.code));
+      }
       if (error.code === "insufficient_quota") throw new Error("Check your OpenAI API credit balance and project limits.");
       if (error.status === 401) throw new Error("Check OPENAI_API_KEY in .env.local.");
       throw new Error(error.status ? "OpenAI request failed (HTTP " + error.status + ")." : "Could not connect to OpenAI.");

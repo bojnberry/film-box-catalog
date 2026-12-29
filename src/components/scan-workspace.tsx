@@ -384,7 +384,7 @@ export function ScanWorkspace() {
             value={provider} disabled={state === "scanning" || !!photo}
             onChange={event => setProvider(event.target.value)}>
             <option value="auto">Grok with Ollama fallback</option>
-            <option value="openai">OpenAI · GPT-5 mini</option>
+            <option value="openai">OpenAI Vision</option>
             <option value="grok">Grok only</option>
             <option value="ollama">Ollama only</option>
           </select>
