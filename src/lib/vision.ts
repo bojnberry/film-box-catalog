@@ -122,13 +122,21 @@ export function getXaiApiKey(): string | undefined {
 }
 
 /** xAI only accepts JPEG/PNG for image understanding. */
-async function toJpegDataUrl(buffer: Buffer): Promise<string> {
-  const jpeg = await sharp(buffer)
+async function prepareImage(buffer: Buffer) {
+  const image = sharp(buffer);
+  const source = await image.metadata();
+  const { data, info } = await image
     .rotate()
     .resize({ width: 1800, height: 1800, fit: "inside", withoutEnlargement: true })
     .jpeg({ quality: 85, mozjpeg: true })
-    .toBuffer();
-  return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
+    .toBuffer({ resolveWithObject: true });
+  return {
+    dataUrl: `data:image/jpeg;base64,${data.toString("base64")}`,
+    metrics: {
+      sourceWidth: source.width, sourceHeight: source.height,
+      jpegWidth: info.width, jpegHeight: info.height, jpegBytes: data.length,
+    },
+  };
 }
 
 function formatXaiError(error: unknown): string {
@@ -174,35 +182,65 @@ export async function extractTitlesWithGrok(params: {
     maxRetries: 0,
   });
 
-  let dataUrl: string;
+  const scanId = crypto.randomUUID();
+  const start = performance.now();
+  function log(event: string, fields: Record<string, unknown>) {
+    console.info("[scan:grok]", JSON.stringify({
+      scanId, model, event, elapsedMs: Math.round(performance.now() - start), ...fields,
+    }));
+  }
+
+  log("preparing", { inputBytes: params.buffer.length, mimeType: params.mimeType });
+  let prepared: Awaited<ReturnType<typeof prepareImage>>;
   try {
-    dataUrl = await toJpegDataUrl(params.buffer);
+    prepared = await prepareImage(params.buffer);
   } catch {
+    log("preparation_failed", {});
     throw new Error(
       "Could not convert that image to JPEG for Grok (try a JPG or PNG).",
     );
   }
 
-  try {
-    const response = await client.chat.completions.create({
-      model,
-      temperature: 0.2,
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "image_url",
-              image_url: { url: dataUrl, detail: "high" },
-            },
-            { type: "text", text: GROK_SPINE_PROMPT },
-          ],
-        },
-      ],
-    });
+  const request = {
+    model,
+    temperature: 0.2,
+    messages: [
+      {
+        role: "user",
+        content: [
+          {
+            type: "image_url",
+            image_url: { url: prepared.dataUrl, detail: "high" },
+          },
+          { type: "text", text: GROK_SPINE_PROMPT },
+        ],
+      },
+    ],
+  } satisfies OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming;
 
-    return parseTitles(response.choices[0]?.message?.content ?? "[]", true);
+  log("sending", {
+    ...prepared.metrics,
+    payloadBytes: Buffer.byteLength(JSON.stringify(request)),
+    prepareMs: Math.round(performance.now() - start),
+  });
+  const sent = performance.now();
+  const requestMs = () => Math.round(performance.now() - sent);
+  try {
+    const { data, response } = await client.chat.completions.create(request).withResponse();
+    log("received", {
+      status: response.status, requestMs: requestMs(),
+      promptTokens: data.usage?.prompt_tokens, completionTokens: data.usage?.completion_tokens,
+      finishReason: data.choices[0]?.finish_reason,
+    });
+    const titles = parseTitles(data.choices[0]?.message?.content ?? "[]", true);
+    log("parsed", { titleCount: titles.length });
+    return titles;
   } catch (error) {
+    log("failed", {
+      requestMs: requestMs(),
+      status: error instanceof OpenAI.APIError ? error.status ?? null : null,
+      errorType: error instanceof Error ? error.constructor.name : "Unknown",
+    });
     throw new Error(formatXaiError(error));
   }
 }
