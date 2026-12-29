@@ -10,7 +10,7 @@ import { requireConfirmation } from "./confirmation";
 import { createOwnershipLookup, findDuplicateWarnings, type FormatCounts } from "./ownership";
 import type { LibraryCsvCopy } from "./library-csv";
 import type { OwnershipFilter, SortDirection, SortField } from "./library-options";
-import { normalizeTitle } from "./normalize";
+import { normalizeTitle, physicalTitle } from "./normalize";
 import {
   genres,
   movieGenres,
@@ -336,7 +336,7 @@ export async function addMovies(
     if (!normalizedTitle) return [];
     return [{
       id: -(index + 1),
-      lookupKey: item.imdbId === undefined ? "title:" + title : "id:" + (item.imdbId ?? ""),
+      lookupKey: item.imdbId === undefined ? "title:" + physicalTitle(title).base : "id:" + (item.imdbId ?? ""),
       selectedId: item.imdbId,
       title,
       normalizedTitle,
@@ -344,9 +344,13 @@ export async function addMovies(
     }];
   });
   const metadata = new Map<string, ImdbLookup | null>();
+  const ambiguousKeys = new Set<string>();
   const unresolved = new Set<string>();
   for (const { title, lookupKey, selectedId } of prepared) {
-    if (metadata.has(lookupKey)) continue;
+    if (metadata.has(lookupKey)) {
+      if (ambiguousKeys.has(lookupKey)) unresolved.add(title);
+      continue;
+    }
     if (selectedId !== undefined) {
       const lookup = selectedId ? await lookupImdbById(selectedId) : null;
       if (selectedId && !lookup) throw new Error("Invalid IMDb selection");
@@ -354,9 +358,9 @@ export async function addMovies(
       continue;
     }
     try {
-      metadata.set(lookupKey, await lookupImdbByTitle(title, source === "scan" && !split));
+      metadata.set(lookupKey, await lookupImdbByTitle(physicalTitle(title).base, source === "scan" && !split));
     } catch (error) {
-      if (error instanceof AmbiguousTitle) unresolved.add(title);
+      if (error instanceof AmbiguousTitle) { ambiguousKeys.add(lookupKey); unresolved.add(title); }
       metadata.set(lookupKey, null);
     }
   }

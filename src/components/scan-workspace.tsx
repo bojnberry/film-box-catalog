@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { confirmedRequest } from "@/lib/confirmed-request";
 import { FORMAT_LABELS, MEDIA_FORMATS, type MediaFormat } from "@/lib/format";
 import { REVIEW_LABELS, scanReviewCsv, type ScanComparison } from "@/lib/scan-review";
-import { normalizeTitle } from "@/lib/normalize";
+import { normalizeTitle, physicalTitle } from "@/lib/normalize";
 import type { FormatCounts } from "@/lib/ownership";
 import type { ScannedTitle } from "@/lib/scan-types";
 
@@ -51,7 +51,7 @@ function ScanTimer() {
 export function ScanWorkspace() {
   const { confirm, dialog } = useOperationConfirmation();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [provider, setProvider] = useState("auto");
+  const [provider, setProvider] = useState("openai");
   const [scanStats, setScanStats] = useState("");
   const [retryFile, setRetryFile] = useState<File | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
@@ -376,15 +376,15 @@ export function ScanWorkspace() {
           Scan a shelf
         </h1>
         <p className="mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
-          Drop a photo, then crop it or scan the whole image. Review titles and
+          Drop a photo, then rotate or crop it so the titles read horizontally. Review titles and
           mark DVD / Blu-ray / VHS, then save.
         </p>
         <label className="mt-4 block text-sm">Scan provider
           <select className="mt-1 block w-full rounded-lg border border-border bg-card p-3"
             value={provider} disabled={state === "scanning" || !!photo}
             onChange={event => setProvider(event.target.value)}>
-            <option value="auto">Grok with Ollama fallback</option>
             <option value="openai">OpenAI Vision</option>
+            <option value="auto">Grok with Ollama fallback</option>
             <option value="grok">Grok only</option>
             <option value="ollama">Ollama only</option>
           </select>
@@ -613,7 +613,7 @@ export function ScanWorkspace() {
                     </div>
                   </div>
                   {entry.ambiguous && <p className="font-semibold text-warning">Multiple films share this title. Choose a match for this copy.</p>}
-                  <MoviePicker title={entry.title} disabled={!editable} label={entry.matchLabel}
+                  <MoviePicker title={physicalTitle(entry.title).base} disabled={!editable} label={entry.matchLabel}
                     onPick={(imdbId, matchLabel) => {
                       setEntries(rows => rows.map(row => row.id === entry.id ? { ...row, ambiguous: false, imdbId, matchLabel } : row));
                       setError(null);

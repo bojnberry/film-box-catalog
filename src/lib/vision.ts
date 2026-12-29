@@ -8,6 +8,8 @@ import {
 import { normalizeTitle } from "./normalize";
 import type { ScannedTitle } from "./scan-types";
 
+const DISC_RULES = `Read each physical case independently, including small print near the ends. Preserve printed season and disc identifiers in the title using "Show Name - Season 2 Disc 1", "Show Name - Season 2" or "Title - Disc 1" as appropriate. Never infer numbers from position or treat a disc count as a disc number. If a number is unclear, keep the readable title and lower confidence. Never collapse separate cases of the same season. Preserve original languages and accents. Separate adjacent spines even when colours match.`;
+
 export const SCAN_PROMPT = `You are identifying physical movie media from a photo of boxes, cases, spines, or tapes.
 
 Return ONLY valid JSON (no markdown) with this shape:
@@ -23,12 +25,12 @@ How to set format — be aggressive when packaging evidence is present:
 - If the whole shelf/photo is clearly one media type, set shelfFormat to that type AND set every title's format to match.
 - Only use "unknown" when there is truly no packaging cue.
 
-Title rules:
+Title rules:\n${DISC_RULES}
 - Prefer the main theatrical title (not studio names, ratings, barcodes, or the words DVD/Blu-ray/VHS themselves).
 - Skip unreadable text.
 - If nothing is readable, return {"shelfFormat":"unknown","titles":[]}.`;
 
-const GROK_SCAN_PROMPT = `Identify the physical movies and TV releases being photographed. Read printed disc labels, front covers, case spines and VHS labels, including rotated or upside-down text.
+const CLOUD_SCAN_PROMPT = `${DISC_RULES}\nIdentify the physical movies and TV releases being photographed. Read printed disc labels, front covers, case spines and VHS labels, including rotated or upside-down text.
 If one disc or cover fills the frame, read its title and format directly. Ignore incidental fragments of other cases at the edges or behind it.
 Look for seams, separate catalogue numbers and repeating logos even on adjacent white or similarly coloured spines. Keep separate cases distinct. For a shelf or stack, include every item in the main group in physical order, top to bottom and left to right. Keep separate copies even when titles repeat. Count a disc and its own case once. Bilingual titles on one item are one entry.
 Use the text on each item, including season or part numbers. Do not borrow a title from an adjacent case. Use DVD or Blu-ray markings to determine format. If a main item's title is illegible, return UNREADABLE in its position with low confidence. Never add placeholders for incidental background fragments.
@@ -241,7 +243,7 @@ export async function extractCloudTitles(params: {
             type: "image_url",
             image_url: { url: prepared.dataUrl, detail: "high" },
           },
-          { type: "text", text: GROK_SCAN_PROMPT },
+          { type: "text", text: CLOUD_SCAN_PROMPT },
         ],
       },
     ],

@@ -1,3 +1,4 @@
+import { physicalTitle, physicalKey } from "./normalize";
 import type { MediaFormat } from "./format";
 
 export type FilmIdentity = {
@@ -18,10 +19,15 @@ export function matchingFilm(
   film: FilmIdentity,
   other: FilmIdentity,
 ): "confirmed" | "possible" | "different" {
+  const a = physicalTitle(film.normalizedTitle);
+  const b = physicalTitle(other.normalizedTitle);
+  if (a.season !== null && b.season !== null && a.season !== b.season) return "different";
+  if (a.disc !== null && b.disc !== null && a.disc !== b.disc) return "different";
   if (film.imdbId && other.imdbId) {
+    if (film.imdbId === other.imdbId && (a.season !== b.season || a.disc !== b.disc)) return "possible";
     return film.imdbId === other.imdbId ? "confirmed" : "different";
   }
-  if (film.normalizedTitle !== other.normalizedTitle) return "different";
+  if (physicalKey(film.normalizedTitle) !== physicalKey(other.normalizedTitle)) return "different";
   if (film.year && other.year) {
     return film.year === other.year ? "confirmed" : "different";
   }
@@ -39,13 +45,13 @@ export function createOwnershipLookup(copies: Copy[]) {
   }
 
   for (const copy of copies) {
-    add(byTitle, copy.normalizedTitle, copy);
+    add(byTitle, physicalKey(copy.normalizedTitle), copy);
     if (copy.imdbId) add(byImdb, copy.imdbId, copy);
   }
 
   return (film: FilmIdentity, ownId?: number) => {
     const candidates = new Set([
-      ...(byTitle.get(film.normalizedTitle) ?? []),
+      ...(byTitle.get(physicalKey(film.normalizedTitle)) ?? []),
       ...(film.imdbId ? byImdb.get(film.imdbId) ?? [] : []),
     ]);
     // Year-only records can match more than one known identity. Keep that
@@ -53,7 +59,7 @@ export function createOwnershipLookup(copies: Copy[]) {
     function hasConflictingIds(identity: FilmIdentity) {
       if (identity.imdbId || !identity.year) return false;
       const ids = new Set(
-        (byTitle.get(identity.normalizedTitle) ?? [])
+        (byTitle.get(physicalKey(identity.normalizedTitle)) ?? [])
           .filter((copy) => copy.year === identity.year && copy.imdbId)
           .map((copy) => copy.imdbId),
       );

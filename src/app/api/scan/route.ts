@@ -46,7 +46,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const provider = formData.get("provider") ?? "auto";
+    const provider = formData.get("provider") ?? (process.env.OPENAI_API_KEY?.trim() ? "openai" : "auto");
     if (provider !== "auto" && provider !== "grok" && provider !== "openai" && provider !== "ollama") {
       return NextResponse.json({ error: "Invalid scan provider." }, { status: 400 });
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 const full = { left: 0, top: 0, right: 100, bottom: 100 };
@@ -14,19 +14,38 @@ function adjust(r: Rect, edge: Edge, value: number) {
   return { ...r, [edge]: Math.max(min, Math.min(max, value)) };
 }
 
-async function cropPhoto(image: HTMLImageElement, r: Rect) {
-  const x = (percent: number) => Math.round(percent * image.naturalWidth / 100);
-  const y = (percent: number) => Math.round(percent * image.naturalHeight / 100);
-  const canvas = document.createElement("canvas");
-  const left = x(r.left);
-  const top = y(r.top);
-  canvas.width = x(r.right) - left;
-  canvas.height = y(r.bottom) - top;
+function rotateRect(r: Rect, direction: number): Rect {
+  return direction > 0
+    ? { left: 100 - r.bottom, top: r.left, right: 100 - r.top, bottom: r.right }
+    : { left: r.top, top: 100 - r.right, right: r.bottom, bottom: 100 - r.left };
+}
+
+function drawPhoto(canvas: HTMLCanvasElement, image: HTMLImageElement, r: Rect, turns: number, scale = 1) {
+  const w = image.naturalWidth, h = image.naturalHeight;
+  const width = turns % 2 ? h : w;
+  const height = turns % 2 ? w : h;
+  const x = (percent: number) => Math.round(percent * width * scale / 100);
+  const y = (percent: number) => Math.round(percent * height * scale / 100);
+  canvas.width = x(r.right) - x(r.left);
+  canvas.height = y(r.bottom) - y(r.top);
   const ctx = canvas.getContext("2d");
-  if (!ctx || !canvas.width || !canvas.height) throw new Error("Cannot crop this image.");
+  if (!ctx || !canvas.width || !canvas.height) throw new Error("Cannot frame this image.");
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(image, -left, -top);
+  ctx.translate(-x(r.left), -y(r.top));
+  ctx.scale(scale, scale);
+  ctx.translate(width / 2, height / 2);
+  ctx.rotate(turns * Math.PI / 2);
+  ctx.drawImage(image, -w / 2, -h / 2);
+}
+
+async function cropPhoto(image: HTMLImageElement, r: Rect, turns: number) {
+  const canvas = document.createElement("canvas");
+  // Bound canvas memory on mobile while retaining twice the server's scan resolution.
+  const width = (turns % 2 ? image.naturalHeight : image.naturalWidth) * (r.right - r.left) / 100;
+  const height = (turns % 2 ? image.naturalWidth : image.naturalHeight) * (r.bottom - r.top) / 100;
+  const scale = Math.min(1, 3600 / Math.max(width, height));
+  drawPhoto(canvas, image, r, turns, scale);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.95));
   if (!blob || blob.size > 12 * 1024 * 1024) {
     throw new Error("Could not prepare a JPEG under 12 MB. Try a smaller crop.");
@@ -41,6 +60,8 @@ export function ScanCrop({ file, onScan, onCancel }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const image = useRef<HTMLImageElement>(null);
+  const preview = useRef<HTMLCanvasElement>(null);
+  const [turns, setTurns] = useState(0);
   const [rect, setRect] = useState(full);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -58,10 +79,23 @@ export function ScanCrop({ file, onScan, onCancel }: {
     };
   }, [file]);
 
-  async function submit() {
+  useLayoutEffect(() => {
+    if (!ready || !image.current || !preview.current) return;
+    const source = image.current;
+    drawPhoto(preview.current, source, full, turns, Math.min(1, 1400 / Math.max(source.naturalWidth, source.naturalHeight)));
+  }, [ready, turns]);
+
+  function rotate(direction: number) {
+    setTurns(value => (value + direction + 4) % 4);
+    setRect(previous => rotateRect(previous, direction));
+    setError("");
+  }
+
+  async function submit(area: Rect) {
+    if (!turns && area === full) return onScan(file);
     setBusy(true);
     try {
-      onScan(await cropPhoto(image.current!, rect));
+      onScan(await cropPhoto(image.current!, area, turns));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not crop photo.");
       setBusy(false);
@@ -76,11 +110,16 @@ export function ScanCrop({ file, onScan, onCancel }: {
       <p className="mt-1 text-sm text-muted-foreground">
         Drag the four handles or use the arrow keys to trim the edges. Your original stays untouched.
       </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="outline" disabled={!ready || busy} onClick={() => rotate(-1)}>↶ Rotate left</Button>
+        <Button variant="outline" disabled={!ready || busy} onClick={() => rotate(1)}>↷ Rotate right</Button>
+      </div>
       <div className="relative mx-auto my-6 w-fit max-w-full select-none">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img ref={image} alt="Shelf to scan" draggable={false}
-          className="block h-auto max-h-[55dvh] w-auto max-w-full"
+          className="hidden"
           onLoad={() => setReady(true)} onError={() => setError("Unable to preview this photo.")} />
+        <canvas ref={preview} aria-label="Oriented shelf preview" className="block h-auto max-h-[48dvh] w-auto max-w-full" />
         {ready && (
           <>
             <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -102,7 +141,7 @@ export function ScanCrop({ file, onScan, onCancel }: {
                   onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
                   onPointerMove={e => {
                     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                    const bounds = image.current!.getBoundingClientRect();
+                    const bounds = preview.current!.getBoundingClientRect();
                     const position = horizontal ? (e.clientX - bounds.left) / bounds.width
                       : (e.clientY - bounds.top) / bounds.height;
                     setRect(previous => adjust(previous, edge, position * 100));
@@ -126,11 +165,11 @@ export function ScanCrop({ file, onScan, onCancel }: {
       {error && <p role="alert" className="mb-3 text-sm">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
-        {changed && <Button variant="outline" disabled={busy}
-          onClick={() => { setRect(full); setError(""); }}>Reset</Button>}
-        <Button variant={changed ? "outline" : "default"} disabled={busy}
-          onClick={() => onScan(file)}>Scan full photo</Button>
-        {changed && <Button disabled={busy} onClick={submit}>
+        {(changed || turns !== 0) && <Button variant="outline" disabled={busy}
+          onClick={() => { setTurns(0); setRect(full); setError(""); }}>Reset</Button>}
+        <Button variant={changed ? "outline" : "default"} disabled={busy || !ready}
+          onClick={() => void submit(full)}>Scan full photo</Button>
+        {changed && <Button disabled={busy} onClick={() => void submit(rect)}>
           {busy ? "Preparing…" : "Scan crop"}
         </Button>}
       </div>
