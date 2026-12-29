@@ -2,6 +2,7 @@
 
 import { ScanCrop } from "@/components/scan-crop";
 import { SplitFilms } from "@/components/split-films";
+import { MoviePicker } from "@/components/movie-picker";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Trash2, Upload } from "lucide-react";
@@ -9,14 +10,14 @@ import { useOperationConfirmation } from "@/components/operation-confirmation";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { confirmedRequest } from "@/lib/confirmed-request";
+import { confirmedRequest, MatchRequired } from "@/lib/confirmed-request";
 import { FORMAT_LABELS, MEDIA_FORMATS, type MediaFormat } from "@/lib/format";
 import { REVIEW_LABELS, scanReviewCsv, type ScanComparison } from "@/lib/scan-review";
 import { normalizeTitle } from "@/lib/normalize";
 import type { FormatCounts } from "@/lib/ownership";
 import type { ScannedTitle } from "@/lib/scan-types";
 
-type ReviewEntry = ScannedTitle & { id: number; accepted: boolean };
+type ReviewEntry = ScannedTitle & { id: number; accepted: boolean; imdbId?: string | null; matchLabel?: string; ambiguous?: boolean };
 
 function formatCounts(counts: FormatCounts) {
   return MEDIA_FORMATS.filter((format) => counts[format] > 0)
@@ -61,7 +62,7 @@ export function ScanWorkspace() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const nextId = useRef(0);
   const busy = useRef(false);
-  const comparisonKey = JSON.stringify(entries.map(({ id, title, format }) => ({ id, title, format })));
+  const comparisonKey = JSON.stringify(entries.map(({ id, title, format, imdbId }) => ({ id, title, format, imdbId })));
   const [review, setReview] = useState<{ key: string; comparisons?: ScanComparison[]; error?: string }>();
   const comparisons = review?.key === comparisonKey ? review.comparisons : undefined;
   const comparisonError = review?.key === comparisonKey ? review.error : undefined;
@@ -198,7 +199,7 @@ export function ScanWorkspace() {
 
   function updateTitle(index: number, value: string) {
     setEntries((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, title: value, accepted: false, confidence: undefined } : row)),
+      prev.map((row, i) => (i === index ? { ...row, title: value, ambiguous: false, imdbId: undefined, matchLabel: undefined, accepted: false, confidence: undefined } : row)),
     );
   }
 
@@ -230,7 +231,7 @@ export function ScanWorkspace() {
       return;
     }
 
-    const cleaned = selected.map(({ title, format }) => ({ title: title.trim(), format }));
+    const cleaned = selected.map(({ title, format, imdbId }) => ({ title: title.trim(), format, imdbId }));
     const selectedIds = new Set(selected.map(({ id }) => id));
 
     setError(null);
@@ -257,6 +258,10 @@ export function ScanWorkspace() {
       setSaveMessage(added + skipped + remainingMessage);
       setState(remaining.length ? "review" : "saved");
     } catch (err) {
+      if (err instanceof MatchRequired) {
+        setEntries(rows => rows.map(row => selectedIds.has(row.id) && row.imdbId === undefined && err.titles.includes(row.title.trim())
+          ? { ...row, ambiguous: true } : row));
+      }
       setError(err instanceof Error ? err.message : "Save failed.");
       setState("review");
     } finally {
@@ -497,6 +502,12 @@ export function ScanWorkspace() {
                       </Button>
                     </div>
                   </div>
+                  {entry.ambiguous && <p className="font-semibold text-warning">Multiple films share this title. Choose a match for this copy.</p>}
+                  <MoviePicker title={entry.title} disabled={!editable} label={entry.matchLabel}
+                    onPick={(imdbId, matchLabel) => {
+                      setEntries(rows => rows.map(row => row.id === entry.id ? { ...row, ambiguous: false, imdbId, matchLabel } : row));
+                      setError(null);
+                    }} />
                   <SplitFilms title={entry.title} format={entry.format} disabled={!editable}
                     onSaved={ids => {
                       setEntries(rows => rows.filter(row => row.id !== entry.id));

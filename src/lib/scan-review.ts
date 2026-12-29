@@ -21,14 +21,14 @@ export type ScanComparison = {
   canAcceptMissingFormat: boolean;
 };
 
-export function compareScan(candidates: ScannedTitle[], copies: Copy[]): ScanComparison[] {
+export function compareScan(candidates: (ScannedTitle & { imdbId?: string | null })[], copies: Copy[]): ScanComparison[] {
   const ownership = createOwnershipLookup(copies.map((copy) => {
     const identity = scanIdentity(copy.title);
     return { ...copy, normalizedTitle: identity.normalizedTitle, year: copy.year ?? identity.year };
   }));
 
-  return candidates.map(({ title, format }) => {
-    const identity = scanIdentity(title);
+  return candidates.map(({ title, format, imdbId }) => {
+    const identity = { ...scanIdentity(title), imdbId: imdbId ?? null };
     const { confirmed, possible } = ownership(identity);
     const hasConfirmed = Object.values(confirmed).some(Boolean);
     const hasPossible = Object.values(possible).some(Boolean);

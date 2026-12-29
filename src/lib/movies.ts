@@ -5,7 +5,7 @@ import { getDb } from "./db";
 import { saveCredits } from "./credits";
 import { EDITION_FIELDS, type EditionDetails } from "./edition";
 import { FORMAT_LABELS, isMediaFormat, type MediaFormat } from "./format";
-import { imdbUrlFor, lookupImdbById, lookupImdbByTitle, parseImdbTitleReference, type ImdbLookup } from "./imdb";
+import { AmbiguousTitle, imdbUrlFor, lookupImdbById, lookupImdbByTitle, parseImdbTitleReference, type ImdbLookup } from "./imdb";
 import { requireConfirmation } from "./confirmation";
 import { createOwnershipLookup, findDuplicateWarnings, type FormatCounts } from "./ownership";
 import type { LibraryCsvCopy } from "./library-csv";
@@ -23,6 +23,7 @@ import {
 } from "./schema";
 
 export type MovieInput = {
+  imdbId?: string | null;
   title: string;
   format?: MediaFormat;
 };
@@ -335,25 +336,35 @@ export async function addMovies(
     if (!normalizedTitle) return [];
     return [{
       id: -(index + 1),
+      lookupKey: item.imdbId === undefined ? "title:" + title : "id:" + (item.imdbId ?? ""),
+      selectedId: item.imdbId,
       title,
       normalizedTitle,
       format: item.format ?? "unknown" as MediaFormat,
     }];
   });
   const metadata = new Map<string, ImdbLookup | null>();
-  for (const { title } of prepared) {
-    if (metadata.has(title)) continue;
+  const unresolved = new Set<string>();
+  for (const { title, lookupKey, selectedId } of prepared) {
+    if (metadata.has(lookupKey)) continue;
+    if (selectedId !== undefined) {
+      const lookup = selectedId ? await lookupImdbById(selectedId) : null;
+      if (selectedId && !lookup) throw new Error("Invalid IMDb selection");
+      metadata.set(lookupKey, lookup);
+      continue;
+    }
     try {
-      metadata.set(title, await lookupImdbByTitle(title));
+      metadata.set(lookupKey, await lookupImdbByTitle(title, source === "scan" && !split));
     } catch (error) {
-      console.error("IMDb enrich failed", error);
-      metadata.set(title, null);
+      if (error instanceof AmbiguousTitle) unresolved.add(title);
+      metadata.set(lookupKey, null);
     }
   }
+  if (unresolved.size) throw new AmbiguousTitle([...unresolved]);
   const changes = prepared.map((item) => ({
     ...item,
-    imdbId: metadata.get(item.title)?.imdbId ?? null,
-    year: metadata.get(item.title)?.year ?? null,
+    imdbId: metadata.get(item.lookupKey)?.imdbId ?? null,
+    year: metadata.get(item.lookupKey)?.year ?? null,
   }));
 
   const db = getDb();
@@ -371,14 +382,14 @@ export async function addMovies(
     const caseId = split?.shared ? crypto.randomUUID() : null;
     const edition = original && caseId
       ? Object.fromEntries(EDITION_FIELDS.map(([key]) => [key, original[key]])) : {};
-    const inserted = changes.map(({ title, normalizedTitle, format, imdbId, year }, index) => {
+    const inserted = changes.map(({ title, normalizedTitle, format, imdbId, year, lookupKey }, index) => {
       const fields = { title, normalizedTitle, format, source: original?.source ?? source, imdbId, year, caseId };
       const row = original && index === 0
         ? db.update(movies).set(fields).where(eq(movies.id, original.id)).returning().get()
         : db.insert(movies).values({ ...fields, ...edition, createdAt: original?.createdAt }).returning().get();
       if (!row) throw new Error("Movie no longer exists");
 
-      const lookup = metadata.get(title);
+      const lookup = metadata.get(lookupKey);
       if (lookup) saveCredits(lookup);
       const genreNames = lookup?.genres ?? [];
       if (genreNames.length || (original && index === 0)) setMovieGenres(row.id, genreNames);
@@ -450,6 +461,7 @@ export function updateMovie(
     const imdbId = parseImdbTitleReference(patch.imdbId);
     if (!imdbId) return null;
     updates.imdbId = imdbId;
+    if (imdbId !== current.imdbId) updates.year = null;
   }
 
   if (patch.title !== undefined) {
@@ -496,6 +508,7 @@ export function updateMovie(
   if (patch.tags) {
     setMovieTags(id, patch.tags);
   }
+  if (updates.imdbId && updates.imdbId !== current.imdbId && !patch.genres) setMovieGenres(id, []);
   if (patch.genres) {
     setMovieGenres(id, patch.genres);
   }
@@ -503,7 +516,7 @@ export function updateMovie(
   return getMovie(id);
 }
 
-export function patchMovie(id: number, patch: MoviePatch, token?: unknown) {
+export function patchMovie(id: number, patch: MoviePatch, token?: unknown, refresh?: ImdbLookup) {
   const db = getDb();
   return db.transaction(() => {
     const current = db.select().from(movies).where(eq(movies.id, id)).get();
@@ -517,7 +530,14 @@ export function patchMovie(id: number, patch: MoviePatch, token?: unknown) {
       const confirmation = requireConfirmation(["patch", id, patch, current.format], token, warnings);
       if (confirmation) return { confirmation };
     }
+    if (refresh && refresh.imdbId !== patch.imdbId) return null;
     const movie = updateMovie(id, patch);
+    if (movie && refresh) {
+      db.update(movies).set({ year: refresh.year }).where(eq(movies.id, id)).run();
+      setMovieGenres(id, refresh.genres);
+      saveCredits(refresh);
+      return { movie: getMovie(id)! };
+    }
     return movie ? { movie } : null;
   }, { behavior: "immediate" });
 }

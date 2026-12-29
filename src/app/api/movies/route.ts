@@ -1,3 +1,4 @@
+import { AmbiguousTitle, parseImdbTitleReference } from "@/lib/imdb";
 import { NextResponse } from "next/server";
 import { isSortField } from "@/lib/library-options";
 import { requireViewer } from "@/lib/auth";
@@ -55,9 +56,12 @@ function parseMovieInputs(body: {
     const items: MovieInput[] = [];
     for (const item of body.movies) {
       if (!item || typeof item !== "object") return null;
-      const row = item as { title?: unknown; format?: unknown };
+      const row = item as { title?: unknown; format?: unknown; imdbId?: unknown };
       if (typeof row.title !== "string") return null;
+      const imdbId = typeof row.imdbId === "string" ? parseImdbTitleReference(row.imdbId) : row.imdbId;
+      if (row.imdbId != null && (!imdbId || typeof imdbId !== "string")) return null;
       items.push({
+        imdbId: imdbId as string | null | undefined,
         title: row.title,
         format: parseMediaFormat(row.format),
       });
@@ -111,6 +115,9 @@ export async function POST(request: Request) {
       skippedCount: skipped.length,
     });
   } catch (error) {
+    if (error instanceof AmbiguousTitle) {
+      return NextResponse.json({ ambiguous: error.titles, error: `Choose an IMDb match for ${error.message}. No entries saved yet.` }, { status: 409 });
+    }
     console.error("add movies failed", error);
     return NextResponse.json(
       { error: "Could not save movies to the library." },

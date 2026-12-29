@@ -1,4 +1,4 @@
-import { parseImdbTitleReference } from "@/lib/imdb";
+import { isOmdbConfigured, lookupImdbById, parseImdbTitleReference } from "@/lib/imdb";
 import { EDITION_FIELDS, type EditionDetails } from "@/lib/edition";
 import { normalizeTitle } from "@/lib/normalize";
 import { NextResponse } from "next/server";
@@ -141,6 +141,14 @@ export async function PATCH(
       }
     }
 
+    if (imdbId && !isOmdbConfigured() && getMovie(id)?.imdbId) {
+      return NextResponse.json({ error: "Configure OMDb to refresh a linked film. Your entry is unchanged." }, { status: 503 });
+    }
+    const refresh = imdbId && isOmdbConfigured()
+      ? await lookupImdbById(imdbId).catch(() => null) : undefined;
+    if (refresh === null) {
+      return NextResponse.json({ error: "OMDb could not verify that ID. Your entry is unchanged." }, { status: 422 });
+    }
     const result = patchMovie(id, {
       ...edition,
       imdbId,
@@ -153,7 +161,7 @@ export async function PATCH(
           : (body.watchedAt as string | null),
       tags: Array.isArray(body.tags) ? (body.tags as string[]) : undefined,
       genres: Array.isArray(body.genres) ? (body.genres as string[]) : undefined,
-    }, body.confirmationToken);
+    }, body.confirmationToken, refresh);
 
     if (!result) {
       return NextResponse.json(

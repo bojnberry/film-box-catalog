@@ -12,6 +12,7 @@ type OmdbSearchHit = {
   Year?: string;
   imdbID?: string;
   Type?: string;
+  Poster?: string;
 };
 
 type OmdbDetail = {
@@ -100,25 +101,62 @@ export function isOmdbConfigured(): boolean {
   return Boolean(omdbKey());
 }
 
+function titleQuery(title: string) {
+  const year = title.match(/\s*\(((?:18|19|20)\d{2})\)\s*$/);
+  return { text: (year ? title.slice(0, year.index) : title).trim(), year: year?.[1] };
+}
+
+function exactHits(hits: OmdbSearchHit[], text: string) {
+  return hits.filter(hit => hit.imdbID && hit.Title?.trim().toLowerCase() === text.toLowerCase());
+}
+
+export class AmbiguousTitle extends Error {
+  titles: string[];
+  constructor(titles: string[]) {
+    super(titles.join(", "));
+    this.titles = titles;
+  }
+}
+
+export async function movieChoices(title: string, year: string) {
+  const { text } = titleQuery(title);
+  const search = await omdbGet({ s: text, type: "movie", ...(year ? { y: year } : {}) });
+  if (search.Error && /limit|quota|api key/i.test(search.Error)) throw new Error("OMDb unavailable");
+  const hits = search.Search ?? [];
+  const exact = exactHits(hits, text);
+  return Promise.all((exact.length ? exact : hits).flatMap(hit => {
+    const id = hit.imdbID;
+    if (!id || !/^tt\d+$/.test(id)) return [];
+    return [lookupImdbById(id).catch(() => null).then(detail => ({
+      id, title: hit.Title ?? text, year: hit.Year ?? detail?.year ?? "",
+      poster: hit.Poster?.startsWith("https://") ? hit.Poster : null,
+      director: detail?.credits?.directors.join(", ") ?? "",
+    }))];
+  }));
+}
+
 /** Look up a title on OMDb (IMDb data). Returns null when not found. */
 export async function lookupImdbByTitle(
-  title: string,
+  title: string, flagAmbiguous = false,
 ): Promise<ImdbLookup | null> {
   if (!omdbKey()) return null;
 
-  const cleaned = title.trim();
+  const { text: cleaned, year } = titleQuery(title);
   if (!cleaned) return null;
 
-  const search = await omdbGet({ s: cleaned, type: "movie" });
+  const search = await omdbGet({ s: cleaned, type: "movie", ...(year ? { y: year } : {}) });
   const hits = Array.isArray(search.Search) ? search.Search : [];
-  const best =
-    hits.find((h) => h.Type === "movie" && h.imdbID) ??
-    hits.find((h) => h.imdbID);
-
+  const matches = exactHits(hits, cleaned);
+  if (hits.length && !matches.length) return null;
+  if (matches.length > 1) {
+    if (flagAmbiguous) throw new AmbiguousTitle([title]);
+    return null;
+  }
+  const best = matches[0];
   const imdbId = best?.imdbID;
   if (!imdbId) {
     // Direct title match fallback
-    const direct = await omdbGet({ t: cleaned, type: "movie" });
+    const direct = await omdbGet({ t: cleaned, type: "movie", ...(year ? { y: year } : {}) });
     if (direct.Response === "False" || !direct.imdbID) return null;
     return {
       imdbId: direct.imdbID,

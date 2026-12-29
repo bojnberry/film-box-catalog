@@ -1,6 +1,7 @@
 "use client";
 
 import { SplitFilms } from "@/components/split-films";
+import { MoviePicker } from "@/components/movie-picker";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, Loader2, Trash2 } from "lucide-react";
@@ -276,6 +277,9 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
                 No IMDb match yet
               </p>
             )}
+            <MoviePicker title={movie.title} disabled={saving} existing
+              onPick={imdbId => { if (imdbId) void patch({ imdbId }); }} />
+            <p className="text-sm text-muted-foreground">Changing the match replaces the year and genres, including custom genres. Your title, tags, watched history and edition stay intact.</p>
             <form className="space-y-2" onSubmit={(event) => {
               event.preventDefault();
               if (!saving && imdbDraft.trim()) void patch({ imdbId: imdbDraft.trim() });
