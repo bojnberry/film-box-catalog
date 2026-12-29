@@ -4,7 +4,7 @@ import { ScanCrop } from "@/components/scan-crop";
 import { SplitFilms } from "@/components/split-films";
 import { MoviePicker } from "@/components/movie-picker";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Loader2, Trash2, Upload } from "lucide-react";
 import { useOperationConfirmation } from "@/components/operation-confirmation";
 import { FormatSelect } from "@/components/format-select";
@@ -16,6 +16,8 @@ import { REVIEW_LABELS, scanReviewCsv, type ScanComparison } from "@/lib/scan-re
 import { normalizeTitle } from "@/lib/normalize";
 import type { FormatCounts } from "@/lib/ownership";
 import type { ScannedTitle } from "@/lib/scan-types";
+
+const DRAFT_KEY = "movie-box-scanner:review:v1";
 
 type ReviewEntry = ScannedTitle & { id: number; accepted: boolean; imdbId?: string | null; matchLabel?: string; ambiguous?: boolean };
 
@@ -62,6 +64,75 @@ export function ScanWorkspace() {
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const nextId = useRef(0);
   const busy = useRef(false);
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftNotice, setDraftNotice] = useState("");
+  const lastDraft = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (draftReady) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try {
+        const raw = window.localStorage.getItem(DRAFT_KEY);
+        lastDraft.current = raw;
+        if (raw !== null) {
+          const draft = JSON.parse(raw);
+          const rows: ReviewEntry[] = draft?.entries;
+          if (!Array.isArray(rows) || !rows.length ||
+              !rows.every(row => row && typeof row.title === "string" &&
+                typeof row.accepted === "boolean" && MEDIA_FORMATS.includes(row.format) &&
+                Number.isSafeInteger(row.id) && row.id >= 0 &&
+                (row.imdbId == null || typeof row.imdbId === "string") &&
+                (row.matchLabel === undefined || typeof row.matchLabel === "string")) ||
+              new Set(rows.map(row => row.id)).size !== rows.length) {
+            throw new Error("Invalid scan draft");
+          }
+          nextId.current = rows.reduce((id, row) => Math.max(id, row.id + 1), 0);
+          setEntries(rows);
+          setEngine(draft.engine === "grok" || draft.engine === "ollama" ? draft.engine : null);
+          setState("review");
+          setDraftNotice(draft.saving
+            ? "Restored a scan interrupted during save. Check your library before saving again."
+            : "Restored your unfinished scan on this browser.");
+        }
+      } catch {
+        if (lastDraft.current !== null) {
+          try {
+            window.localStorage.removeItem(DRAFT_KEY);
+            lastDraft.current = null;
+          } catch { /* Storage may be blocked. */ }
+        }
+        setDraftNotice("Could not restore a scan from this browser.");
+      } finally {
+        setDraftReady(true);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [draftReady]);
+
+  // Persist each committed edit before paint. Never store the photo or replay a save.
+  useLayoutEffect(() => {
+    if (!draftReady || state === "scanning") return;
+    const raw = entries.length && (state === "review" || state === "saving")
+      ? JSON.stringify({ entries, engine, saving: state === "saving" })
+      : null;
+    if (raw === lastDraft.current) return;
+    let notice = "";
+    try {
+      if (window.localStorage.getItem(DRAFT_KEY) !== lastDraft.current) {
+        notice = "Another tab changed this draft. Changes here won't be backed up.";
+      } else {
+        if (raw === null) window.localStorage.removeItem(DRAFT_KEY);
+        else window.localStorage.setItem(DRAFT_KEY, raw);
+        lastDraft.current = raw;
+      }
+    } catch {
+      notice = "Could not update the backup on this browser. Keep this tab open.";
+    }
+    if (notice || !raw || state === "saving") queueMicrotask(() => setDraftNotice(notice));
+  }, [draftReady, entries, engine, state]);
+
   const comparisonKey = JSON.stringify(entries.map(({ id, title, format, imdbId }) => ({ id, title, format, imdbId })));
   const [review, setReview] = useState<{ key: string; comparisons?: ScanComparison[]; error?: string }>();
   const comparisons = review?.key === comparisonKey ? review.comparisons : undefined;
@@ -143,7 +214,11 @@ export function ScanWorkspace() {
   }
 
   function choosePhoto(file: File | undefined) {
-    if (!file || busy.current || photo) return;
+    if (!draftReady || !file || busy.current || photo) return;
+    if (state === "review" && entries.length) {
+      setError("Save or discard the current scan before starting another.");
+      return;
+    }
     if (inputRef.current) inputRef.current.value = "";
     if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
       setError("Use a JPEG, PNG, WebP, or GIF photo.");
@@ -306,7 +381,7 @@ export function ScanWorkspace() {
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          disabled={state === "scanning" || state === "saving"}
+          disabled={!draftReady || state === "scanning" || state === "saving"}
           className="relative flex min-h-[220px] w-full flex-col items-center justify-center gap-4 px-6 py-12 text-center transition-colors hover:bg-hover-surface disabled:opacity-70 sm:min-h-[280px]"
         >
           {previewUrl ? (
@@ -340,6 +415,7 @@ export function ScanWorkspace() {
         />
       </section>
 
+      {draftNotice && <p role="status" className="text-sm text-foreground">{draftNotice}</p>}
       {error ? (
         <p
           role="alert"
