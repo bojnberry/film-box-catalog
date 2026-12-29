@@ -72,6 +72,13 @@ export function ScanWorkspace() {
   const canCompare = state === "review" || state === "saving" || state === "saved";
 
   useEffect(() => {
+    // Fast Refresh can preserve a stale saving state after a failed error handler.
+    if (state === "saving" && !busy.current) {
+      queueMicrotask(() => {
+        if (!busy.current) setState(current => current === "saving" ? "review" : current);
+      });
+      return;
+    }
     if (!canCompare || comparisonKey === "[]") return;
     const controller = new AbortController();
     const timeout = setTimeout(async () => {
@@ -96,7 +103,7 @@ export function ScanWorkspace() {
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [canCompare, comparisonKey]);
+  }, [canCompare, comparisonKey, state]);
 
   function newEntry(entry: ScannedTitle): ReviewEntry {
     return { ...entry, id: nextId.current++, accepted: false };
@@ -269,6 +276,7 @@ export function ScanWorkspace() {
       setState("review");
     } finally {
       busy.current = false;
+      setState(current => current === "saving" ? "review" : current);
     }
   }
 
