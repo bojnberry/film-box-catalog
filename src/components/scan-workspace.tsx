@@ -28,9 +28,26 @@ function needsTitleReview(entry: ScannedTitle) {
 
 type ScanState = "idle" | "scanning" | "review" | "saving" | "saved";
 
+function ScanTimer() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = performance.now();
+    const timer = window.setInterval(() => {
+      setSeconds(Math.floor((performance.now() - start) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <span className="tabular-nums">
+      Reading titles… {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+    </span>
+  );
+}
+
 export function ScanWorkspace() {
   const { confirm, dialog } = useOperationConfirmation();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [retryFile, setRetryFile] = useState<File | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [entries, setEntries] = useState<ReviewEntry[]>([]);
@@ -106,6 +123,7 @@ export function ScanWorkspace() {
     if (busy.current) return;
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(null);
+    setRetryFile(null);
     if (inputRef.current) inputRef.current.value = "";
     setError(null);
     setEntries([]);
@@ -126,7 +144,6 @@ export function ScanWorkspace() {
       setError("Image must be 12MB or smaller.");
       return;
     }
-    setError(null);
     setPhoto(file);
   }
 
@@ -134,6 +151,7 @@ export function ScanWorkspace() {
     setPhoto(null);
     if (!file || busy.current) return;
     busy.current = true;
+    setRetryFile(null);
     setError(null);
     setSaveMessage(null);
     setEngine(null);
@@ -148,15 +166,15 @@ export function ScanWorkspace() {
 
     try {
       const res = await fetch("/api/scan", { method: "POST", body: formData });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => null)) as {
         titles?: ScannedTitle[];
         engine?: "grok" | "ollama";
         warning?: string;
         error?: string;
-      };
+      } | null;
 
-      if (!res.ok) {
-        throw new Error(data.error || "Scan failed.");
+      if (!data || !res.ok) {
+        throw new Error(data?.error || `Scanner returned an unexpected response (HTTP ${res.status}).`);
       }
 
       const next = data.titles ?? [];
@@ -167,7 +185,10 @@ export function ScanWorkspace() {
       setWarning(data.warning ?? null);
       setState("review");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Scan failed.");
+      setRetryFile(file);
+      setError(err instanceof TypeError
+        ? "Lost contact with the scanner. Check your connection and try again."
+        : err instanceof Error ? err.message : "Scan failed.");
       setState("idle");
     } finally {
       busy.current = false;
@@ -286,7 +307,7 @@ export function ScanWorkspace() {
               <Upload className="size-10 text-primary" />
             )}
             <span className="font-[family-name:var(--font-display)] text-xl tracking-[0.12em] text-foreground uppercase">
-              {state === "scanning" ? "Reading titles…" : "Upload shelf photo"}
+              {state === "scanning" ? <ScanTimer /> : retryFile ? "Choose another photo" : "Upload shelf photo"}
             </span>
             <span className="max-w-sm text-sm text-muted-foreground">
               JPEG, PNG, WebP, or GIF — up to 12MB.
@@ -310,6 +331,16 @@ export function ScanWorkspace() {
           {error}
         </p>
       ) : null}
+
+      {retryFile && state === "idle" && !photo && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" onClick={() => void handleFile(retryFile)}>Retry scan</Button>
+          <Button type="button" variant="outline" onClick={resetReview}>Discard photo</Button>
+          <p className="w-full text-sm text-muted-foreground">
+            Retry sends the same image, including any crop, as a new request. API charges may apply.
+          </p>
+        </div>
+      )}
 
       {warning ? (
         <p

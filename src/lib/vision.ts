@@ -142,7 +142,12 @@ async function prepareImage(buffer: Buffer) {
   };
 }
 
+const GROK_TIMEOUT_MS = 180_000;
+
 function formatXaiError(error: unknown): string {
+  if (error instanceof OpenAI.APIConnectionTimeoutError) {
+    return `No response from Grok within ${GROK_TIMEOUT_MS / 1000} seconds. Try again or choose a smaller crop.`;
+  }
   if (error instanceof OpenAI.APIError) {
     const detail =
       typeof error.error === "object" &&
@@ -151,6 +156,9 @@ function formatXaiError(error: unknown): string {
       typeof (error.error as { message?: unknown }).message === "string"
         ? (error.error as { message: string }).message
         : error.message;
+    if (error.status == null) return "Could not connect to Grok. Check the server’s internet connection.";
+    if (error.status === 429) return "Grok rate limit reached. Wait a moment before retrying.";
+    if (error.status >= 500) return `Grok returned a server error (HTTP ${error.status}). Try again later.`;
     if (error.status === 401 || error.status === 403) {
       return `Grok API auth failed (${error.status}). Check XAI_API_KEY in .env.local.`;
     }
@@ -181,7 +189,7 @@ export async function extractTitlesWithGrok(params: {
   const client = new OpenAI({
     apiKey,
     baseURL: "https://api.x.ai/v1",
-    timeout: 180_000,
+    timeout: GROK_TIMEOUT_MS,
     maxRetries: 0,
   });
 
