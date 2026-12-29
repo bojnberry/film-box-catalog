@@ -4,6 +4,7 @@ export type ImdbLookup = {
   title: string;
   year: string | null;
   genres: string[];
+  credits?: { actors: string[]; directors: string[] };
 };
 
 type OmdbSearchHit = {
@@ -20,6 +21,8 @@ type OmdbDetail = {
   Year?: string;
   imdbID?: string;
   Genre?: string;
+  Actors?: string;
+  Director?: string;
 };
 
 function omdbKey(): string | undefined {
@@ -63,24 +66,33 @@ async function omdbGet(params: Record<string, string>): Promise<OmdbDetail & {
   return (await res.json()) as OmdbDetail & { Search?: OmdbSearchHit[] };
 }
 
-function parseGenres(genreField: string | undefined): string[] {
-  if (!genreField || genreField === "N/A") return [];
-  return genreField
+function parseList(field: string | undefined): string[] {
+  if (!field) return [];
+  return field
     .split(",")
-    .map((g) => g.trim())
-    .filter(Boolean);
+    .map((value) => value.trim())
+    .filter((value) => value && value !== "N/A");
+}
+
+function parseCredits(detail: OmdbDetail) {
+  if (!detail.Actors && !detail.Director) return undefined;
+  return { actors: parseList(detail.Actors), directors: parseList(detail.Director) };
 }
 
 export async function lookupImdbById(imdbId: string): Promise<ImdbLookup | null> {
   if (!omdbKey()) return null;
   const detail = await omdbGet({ i: imdbId, plot: "short" });
+  if (detail.Response === "False" && /limit|quota|api key/i.test(detail.Error ?? "")) {
+    throw new Error("OMDb lookup unavailable");
+  }
   if (detail.Response === "False" || detail.imdbID !== imdbId) return null;
   return {
     imdbId,
     imdbUrl: imdbUrlFor(imdbId),
     title: detail.Title ?? "",
     year: detail.Year && detail.Year !== "N/A" ? detail.Year : null,
-    genres: parseGenres(detail.Genre),
+    genres: parseList(detail.Genre),
+    credits: parseCredits(detail),
   };
 }
 
@@ -113,7 +125,8 @@ export async function lookupImdbByTitle(
       imdbUrl: imdbUrlFor(direct.imdbID),
       title: direct.Title ?? cleaned,
       year: direct.Year && direct.Year !== "N/A" ? direct.Year : null,
-      genres: parseGenres(direct.Genre),
+      genres: parseList(direct.Genre),
+      credits: parseCredits(direct),
     };
   }
 
@@ -133,6 +146,7 @@ export async function lookupImdbByTitle(
     imdbUrl: imdbUrlFor(detail.imdbID),
     title: detail.Title ?? cleaned,
     year: detail.Year && detail.Year !== "N/A" ? detail.Year : null,
-    genres: parseGenres(detail.Genre),
+    genres: parseList(detail.Genre),
+    credits: parseCredits(detail),
   };
 }

@@ -389,7 +389,10 @@ test("an IMDb title link survives enrichment for a copy catalogued under an alte
     const url = new URL(input);
     assert.equal(url.searchParams.get("i"), "tt0117998");
     assert.equal(url.searchParams.get("s"), null);
-    return Response.json({ imdbID: "tt0117998", Title: "Original title", Year: "1996", Genre: "Drama" });
+    return Response.json({
+      imdbID: "tt0117998", Title: "Original title", Year: "1996", Genre: "Drama",
+      Actors: "First Actor, Second Actor", Director: "N/A",
+    });
   });
   const enriched = await enrichMovieFromImdb(id);
   assert.equal(mock.mock.callCount(), 1);
@@ -400,4 +403,9 @@ test("an IMDb title link survives enrichment for a copy catalogued under an alte
   assert.equal(enriched.distributor, "Example Video");
   assert.deepEqual(enriched.tags, ["Dubbed"]);
   assert.deepEqual(enriched.genres, ["Drama"]);
+  const { collectionStatistics } = jiti("../src/lib/statistics.ts");
+  const stats = collectionStatistics();
+  assert.equal(stats.missing, 0);
+  assert.deepEqual(stats.actors.map(({ name }) => name), ["First Actor", "Second Actor"]);
+  assert.deepEqual(stats.directors, []);
 });
