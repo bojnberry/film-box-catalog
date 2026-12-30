@@ -89,6 +89,7 @@ export async function POST(request: Request) {
       movies?: unknown;
       source?: unknown;
       confirmationToken?: unknown;
+      keepSelectedIds?: boolean;
     };
 
     const inputs = parseMovieInputs(body);
@@ -103,7 +104,11 @@ export async function POST(request: Request) {
     }
 
     const source = body.source === "manual" ? "manual" : "scan";
-    const result = await addMovies(inputs, source, body.confirmationToken);
+    const keepSelectedIds = body.keepSelectedIds === true;
+    if (keepSelectedIds && (source !== "scan" || inputs.some(item => !item.imdbId))) {
+      return NextResponse.json({ error: "Each selected copy needs an IMDb ID." }, { status: 400 });
+    }
+    const result = await addMovies(inputs, source, body.confirmationToken, undefined, keepSelectedIds);
     if (result.confirmation) {
       return NextResponse.json({ confirmation: result.confirmation }, { status: 409 });
     }

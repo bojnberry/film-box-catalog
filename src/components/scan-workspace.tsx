@@ -379,15 +379,18 @@ export function ScanWorkspace() {
   }
 
   const unlinked = entries.filter(row => row.accepted && row.imdbId == null);
-  async function saveTitles(skipLookup = false) {
+  const linked = entries.filter(row => row.accepted && row.imdbId);
+  async function saveTitles(mode: "normal" | "unlinked" | "linked" = "normal") {
+    const skipLookup = mode === "unlinked";
     if (busy.current || state !== "review") return;
-    const selected = skipLookup ? unlinked : entries.filter((row) => row.accepted);
+    const selected = mode === "linked" ? linked : skipLookup ? unlinked : entries.filter((row) => row.accepted);
     if (!selected.length) return;
     if (selected.some((row) => !normalizeTitle(row.title))) {
       setError("Correct the selected titles before saving.");
       return;
     }
 
+    if (mode === "linked" && !window.confirm("Save the selected IMDb IDs as entered? No OMDb verification or new year, genre or credit data will be fetched.")) return;
     if (skipLookup && !window.confirm(
       "Save " + selected.length + " accepted copies without IMDb links, years or credits? You can match them later in Library. Copies with a chosen IMDb ID will stay in review."
     )) return;
@@ -400,7 +403,7 @@ export function ScanWorkspace() {
 
     try {
       const data = await confirmedRequest<{ insertedCount: number; skippedCount: number }>(
-        "/api/movies", "POST", { movies: cleaned, source: "scan" },
+        "/api/movies", "POST", { movies: cleaned, source: "scan", keepSelectedIds: mode === "linked" },
         (confirmation) => confirm(confirmation, cleaned.length),
         (titles, message) => {
           const unresolved = new Set(titles);
@@ -791,8 +794,13 @@ export function ScanWorkspace() {
                 acceptedCount ? `Save ${acceptedCount} accepted ${acceptedCount === 1 ? "copy" : "copies"}` : "Save accepted copies"
               )}
             </Button>
+            {linked.length > 0 && (
+              <Button type="button" variant="outline" disabled={!editable} onClick={() => void saveTitles("linked")}>
+                Save {linked.length} with IMDb IDs only
+              </Button>
+            )}
             {unlinked.length > 0 && (
-              <Button type="button" variant="outline" disabled={!editable} onClick={() => void saveTitles(true)}>
+              <Button type="button" variant="outline" disabled={!editable} onClick={() => void saveTitles("unlinked")}>
                 Save {unlinked.length} without IMDb lookup
               </Button>
             )}

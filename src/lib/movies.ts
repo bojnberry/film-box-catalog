@@ -329,6 +329,7 @@ export async function addMovies(
   source: "scan" | "manual",
   token?: unknown,
   split?: { shared: boolean; existingId?: number; expectedTitle: string },
+  keepSelectedIds = false,
 ) {
   const prepared = items.flatMap((item, index) => {
     const title = item.title.trim();
@@ -351,6 +352,11 @@ export async function addMovies(
       if (ambiguousKeys.has(lookupKey)) unresolved.add(title);
       continue;
     }
+    if (keepSelectedIds) {
+      if (!selectedId || parseImdbTitleReference(selectedId) !== selectedId) throw new Error("Invalid IMDb selection");
+      metadata.set(lookupKey, null);
+      continue;
+    }
     if (selectedId !== undefined) {
       const lookup = selectedId ? await lookupImdbById(selectedId) : null;
       if (selectedId && !lookup) throw new Error("Invalid IMDb selection");
@@ -368,7 +374,7 @@ export async function addMovies(
   if (unresolved.size) throw new AmbiguousTitle([...unresolved]);
   const changes = prepared.map((item) => ({
     ...item,
-    imdbId: metadata.get(item.lookupKey)?.imdbId ?? null,
+    imdbId: keepSelectedIds ? item.selectedId ?? null : metadata.get(item.lookupKey)?.imdbId ?? null,
     year: metadata.get(item.lookupKey)?.year ?? null,
   }));
 
@@ -382,7 +388,7 @@ export async function addMovies(
     }
     const existing = db.select().from(movies).all().filter(row => row.id !== original?.id);
     const warnings = findDuplicateWarnings(existing, changes);
-    const confirmation = requireConfirmation(["add", source, items, changes, split], token, warnings);
+    const confirmation = requireConfirmation(["add", source, items, changes, split, keepSelectedIds], token, warnings);
     if (confirmation) return { confirmation };
     const caseId = split?.shared ? crypto.randomUUID() : null;
     const edition = original && caseId
