@@ -1,4 +1,4 @@
-import { AmbiguousTitle, parseImdbTitleReference } from "@/lib/imdb";
+import { OmdbUnavailable, AmbiguousTitle, parseImdbTitleReference } from "@/lib/imdb";
 import { NextResponse } from "next/server";
 import { isSortField } from "@/lib/library-options";
 import { requireViewer } from "@/lib/auth";
@@ -115,6 +115,7 @@ export async function POST(request: Request) {
       skippedCount: skipped.length,
     });
   } catch (error) {
+    if (error instanceof OmdbUnavailable) return NextResponse.json({ error: error.message + " No entries saved." }, { status: 503 });
     if (error instanceof AmbiguousTitle) {
       return NextResponse.json({ ambiguous: error.titles, error: `Choose an IMDb match for ${error.message}. No entries saved yet.` }, { status: 409 });
     }

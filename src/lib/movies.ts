@@ -5,7 +5,7 @@ import { getDb } from "./db";
 import { saveCredits } from "./credits";
 import { EDITION_FIELDS, type EditionDetails } from "./edition";
 import { FORMAT_LABELS, isMediaFormat, type MediaFormat } from "./format";
-import { AmbiguousTitle, imdbUrlFor, lookupImdbById, lookupImdbByTitle, parseImdbTitleReference, type ImdbLookup } from "./imdb";
+import { OmdbUnavailable, AmbiguousTitle, imdbUrlFor, lookupImdbById, lookupImdbByTitle, parseImdbTitleReference, type ImdbLookup } from "./imdb";
 import { requireConfirmation } from "./confirmation";
 import { createOwnershipLookup, findDuplicateWarnings, type FormatCounts } from "./ownership";
 import type { LibraryCsvCopy } from "./library-csv";
@@ -360,6 +360,7 @@ export async function addMovies(
     try {
       metadata.set(lookupKey, await lookupImdbByTitle(physicalTitle(title).base, source === "scan" && !split));
     } catch (error) {
+      if (error instanceof OmdbUnavailable && source === "scan" && !split) throw error;
       if (error instanceof AmbiguousTitle) { ambiguousKeys.add(lookupKey); unresolved.add(title); }
       metadata.set(lookupKey, null);
     }

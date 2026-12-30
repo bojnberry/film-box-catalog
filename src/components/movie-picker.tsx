@@ -16,6 +16,7 @@ export function MoviePicker({ title, label, existing, disabled, onPick }: {
   const active = useRef<AbortController | null>(null);
   const [year, setYear] = useState("");
   const [manual, setManual] = useState("");
+  const manualId = manual.trim().match(/^(?:https?:\/\/(?:(?:www|m)\.)?imdb\.com\/title\/)?(tt\d+)(?:[/?#].*)?$/i)?.[1].toLowerCase();
   const [matches, setMatches] = useState<Match[]>([]);
   const [status, setStatus] = useState("");
 
@@ -64,6 +65,8 @@ export function MoviePicker({ title, label, existing, disabled, onPick }: {
             inputMode="numeric" placeholder="Release year" maxLength={4} value={year} onChange={e => setYear(e.target.value)} />
           <Button type="button" onClick={() => void search(year)}>Search</Button>
         </div>
+        <a href={"https://www.imdb.com/find/?s=tt&q=" + encodeURIComponent(title + (year ? " " + year : ""))}
+          target="_blank" rel="noreferrer" className="block text-sm text-primary underline">Search IMDb in a new tab</a>
         <p role="status" className="text-sm">{status}</p>
         {matches.map(match => (
           <div key={match.id} className="flex items-center gap-2 border-b border-border py-2">
@@ -78,9 +81,9 @@ export function MoviePicker({ title, label, existing, disabled, onPick }: {
         ))}
         <div className="flex gap-2">
           <input className="min-w-0 flex-1 rounded border border-border bg-background p-2"
-            aria-label="IMDb ID" placeholder="tt0079357" value={manual} onChange={e => setManual(e.target.value)} />
-          <Button type="button" disabled={!/^tt\d+$/i.test(manual.trim())}
-            onClick={() => choose(manual.trim().toLowerCase(), manual.trim())}>Use ID</Button>
+            aria-label="IMDb ID" placeholder="IMDb link or tt number" value={manual} onChange={e => setManual(e.target.value)} />
+          <Button type="button" disabled={!manualId}
+            onClick={() => manualId && choose(manualId, manualId)}>Use ID</Button>
         </div>
         {!existing && <Button type="button" variant="outline" onClick={() => choose(null, "No IMDb match")}>Leave unmatched</Button>}
       </dialog>

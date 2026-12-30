@@ -34,6 +34,7 @@ function reviewStops(rows: ReviewEntry[], comparisons?: ScanComparison[]) {
   const groups = {
     All: [] as number[],
     "Needs attention": [] as number[],
+    "IMDb choices": [] as number[],
     Unreadable: [] as number[],
     "Possible duplicates": [] as number[],
     Unowned: [] as number[],
@@ -43,6 +44,7 @@ function reviewStops(rows: ReviewEntry[], comparisons?: ScanComparison[]) {
   rows.forEach((row, i) => {
     const status = comparisons?.[i]?.status;
     groups.All.push(row.id);
+    if (row.ambiguous) groups["IMDb choices"].push(row.id);
     if (!row.title.trim()) groups.Unreadable.push(row.id);
     if (!row.title.trim() || row.ambiguous || (needsTitleReview(row) && !row.accepted) || status === "unknown")
       groups["Needs attention"].push(row.id);
@@ -376,16 +378,20 @@ export function ScanWorkspace() {
     setEntries((prev) => prev.map((row) => ({ ...row, format, accepted: row.format === format && row.accepted })));
   }
 
-  async function saveTitles() {
+  const unlinked = entries.filter(row => row.accepted && row.imdbId == null);
+  async function saveTitles(skipLookup = false) {
     if (busy.current || state !== "review") return;
-    const selected = entries.filter((row) => row.accepted);
+    const selected = skipLookup ? unlinked : entries.filter((row) => row.accepted);
     if (!selected.length) return;
     if (selected.some((row) => !normalizeTitle(row.title))) {
       setError("Correct the selected titles before saving.");
       return;
     }
 
-    const cleaned = selected.map(({ title, format, imdbId }) => ({ title: title.trim(), format, imdbId }));
+    if (skipLookup && !window.confirm(
+      "Save " + selected.length + " accepted copies without IMDb links, years or credits? You can match them later in Library. Copies with a chosen IMDb ID will stay in review."
+    )) return;
+    const cleaned = selected.map(({ title, format, imdbId }) => ({ title: title.trim(), format, imdbId: skipLookup ? null : imdbId }));
     const selectedIds = new Set(selected.map(({ id }) => id));
 
     setError(null);
@@ -400,7 +406,7 @@ export function ScanWorkspace() {
           const unresolved = new Set(titles);
           const conflicts = selected.filter(row => row.imdbId === undefined && unresolved.has(row.title.trim()));
           setExpanded(old => ({ ...old, ...Object.fromEntries(conflicts.map(row => [row.id, true])) }));
-          setGroup("Needs attention");
+          setGroup("IMDb choices");
           showRow(conflicts[0]?.id);
           setEntries(rows => rows.map(row =>
             selectedIds.has(row.id) && row.imdbId === undefined && unresolved.has(row.title.trim())
@@ -785,6 +791,11 @@ export function ScanWorkspace() {
                 acceptedCount ? `Save ${acceptedCount} accepted ${acceptedCount === 1 ? "copy" : "copies"}` : "Save accepted copies"
               )}
             </Button>
+            {unlinked.length > 0 && (
+              <Button type="button" variant="outline" disabled={!editable} onClick={() => void saveTitles(true)}>
+                Save {unlinked.length} without IMDb lookup
+              </Button>
+            )}
             <Button type="button" variant="outline" onClick={exportReview} disabled={!editable || !comparisons || !entries.some((entry) => entry.title.trim())}>
               Export comparison CSV
             </Button>

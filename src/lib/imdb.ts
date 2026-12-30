@@ -48,6 +48,11 @@ export function parseImdbTitleReference(value: string): string | null {
   }
 }
 
+type OmdbResult = OmdbDetail & { Search?: OmdbSearchHit[] };
+const recent = new Map<string, { expires: number; result: OmdbResult }>();
+
+export class OmdbUnavailable extends Error {}
+
 async function omdbGet(params: Record<string, string>): Promise<OmdbDetail & {
   Search?: OmdbSearchHit[];
 }> {
@@ -60,11 +65,29 @@ async function omdbGet(params: Record<string, string>): Promise<OmdbDetail & {
   for (const [k, v] of Object.entries(params)) {
     url.searchParams.set(k, v);
   }
-  const res = await fetch(url, { signal: AbortSignal.timeout(12_000) });
-  if (!res.ok) {
-    throw new Error(`OMDb request failed (${res.status})`);
+  const cacheKey = JSON.stringify(params);
+  const saved = recent.get(cacheKey);
+  if (saved && saved.expires > Date.now()) return saved.result;
+  let res: Response;
+  let data: OmdbResult;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(12_000) });
+    data = await res.json();
+  } catch {
+    throw new OmdbUnavailable("Could not reach OMDb or read its response. Try again later.");
   }
-  return (await res.json()) as OmdbDetail & { Search?: OmdbSearchHit[] };
+  if (res.status === 429 || /limit|quota/i.test(data?.Error ?? "")) {
+    throw new OmdbUnavailable("OMDb request limit reached. Try later or save without IMDb lookup.");
+  }
+  if (res.status === 401 || /api key/i.test(data?.Error ?? "")) {
+    throw new OmdbUnavailable("OMDb rejected its API key. Check OMDB_API_KEY on the server.");
+  }
+  if (!res.ok || !data) throw new OmdbUnavailable("OMDb request failed (HTTP " + res.status + ").");
+  if (data.Response !== "False") {
+    if (recent.size >= 500) recent.delete(recent.keys().next().value ?? "");
+    recent.set(cacheKey, { expires: Date.now() + 30 * 60_000, result: data });
+  }
+  return data;
 }
 
 function parseList(field: string | undefined): string[] {
@@ -119,20 +142,23 @@ export class AmbiguousTitle extends Error {
 }
 
 export async function movieChoices(title: string, year: string) {
-  const { text } = titleQuery(title);
+  const { text, year: printedYear } = titleQuery(title);
+  year ||= printedYear;
   const search = await omdbGet({ s: text, type: "movie", ...(year ? { y: year } : {}) });
   if (search.Error && /limit|quota|api key/i.test(search.Error)) throw new Error("OMDb unavailable");
   const hits = search.Search ?? [];
   const exact = exactHits(hits, text);
-  return Promise.all((exact.length ? exact : hits).flatMap(hit => {
+  return (exact.length ? exact : hits).flatMap(hit => {
     const id = hit.imdbID;
     if (!id || !/^tt\d+$/.test(id)) return [];
-    return [lookupImdbById(id).catch(() => null).then(detail => ({
-      id, title: hit.Title ?? text, year: hit.Year ?? detail?.year ?? "",
+    const cached = recent.get(JSON.stringify({ i: id, plot: "short" }));
+    const detail = cached && cached.expires > Date.now() ? cached : undefined;
+    return [{
+      id, title: hit.Title ?? text, year: hit.Year ?? detail?.result.Year ?? "",
       poster: hit.Poster?.startsWith("https://") ? hit.Poster : null,
-      director: detail?.credits?.directors.join(", ") ?? "",
-    }))];
-  }));
+      director: detail?.result.Director ?? "",
+    }];
+  });
 }
 
 /** Look up a title on OMDb (IMDb data). Returns null when not found. */
