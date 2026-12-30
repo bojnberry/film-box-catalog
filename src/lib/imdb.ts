@@ -82,7 +82,7 @@ async function omdbGet(params: Record<string, string>): Promise<OmdbDetail & {
   if (res.status === 401 || /api key/i.test(data?.Error ?? "")) {
     throw new OmdbUnavailable("OMDb rejected its API key. Check OMDB_API_KEY on the server.");
   }
-  if (!res.ok || !data) throw new OmdbUnavailable("OMDb request failed (HTTP " + res.status + ").");
+  if (!res.ok || !data || !["True", "False"].includes(data.Response ?? "")) throw new OmdbUnavailable("OMDb request failed (HTTP " + res.status + ").");
   if (data.Response !== "False") {
     if (recent.size >= 500) recent.delete(recent.keys().next().value ?? "");
     recent.set(cacheKey, { expires: Date.now() + 30 * 60_000, result: data });
@@ -213,4 +213,12 @@ export async function lookupImdbByTitle(
     genres: parseList(detail.Genre),
     credits: parseCredits(detail),
   };
+}
+
+export async function auditChoices(title: string) {
+  const { text } = titleQuery(title);
+  const result = await omdbGet({ s: text });
+  const hits = exactHits(result.Search ?? [], text);
+  return hits.flatMap(hit => hit.imdbID && /^tt\d+$/.test(hit.imdbID)
+    ? [{ id: hit.imdbID, year: hit.Year ?? "", type: hit.Type ?? "" }] : []);
 }

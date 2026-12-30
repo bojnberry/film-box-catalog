@@ -225,6 +225,7 @@ export function LibraryWorkspace() {
           Search and filter by format, genre, or tag. Open a title for IMDb,
           watched status, and more.
         </p>
+        <Link href="/library/metadata" className="mr-4 inline-block py-3 text-primary underline">OMDb queue &amp; version review</Link>
         <a
           href="/api/movies/export"
           download

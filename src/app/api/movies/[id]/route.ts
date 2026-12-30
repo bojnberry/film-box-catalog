@@ -34,7 +34,7 @@ export async function GET(
     }
 
     const enrich = new URL(request.url).searchParams.get("enrich") !== "0";
-    if (enrich && (!movie.imdbId || movie.genres.length === 0)) {
+    if (enrich && movie.imdbId && movie.genres.length === 0) {
       try {
         movie = (await enrichMovieFromImdb(id)) ?? movie;
       } catch (error) {

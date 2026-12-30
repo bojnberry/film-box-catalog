@@ -111,6 +111,16 @@ function migrate(sqlite: InstanceType<typeof Database>) {
       PRIMARY KEY (movie_id, tag_id)
     );
 
+    CREATE TABLE IF NOT EXISTS omdb_settings (
+      id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER DEFAULT 0, audit INTEGER DEFAULT 0,
+      next_at INTEGER DEFAULT 0, message TEXT DEFAULT '', day TEXT DEFAULT '', used INTEGER DEFAULT 0
+    );
+    INSERT OR IGNORE INTO omdb_settings(id) VALUES(1);
+    CREATE TABLE IF NOT EXISTS omdb_progress (
+      movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL, title TEXT NOT NULL, link TEXT NOT NULL,
+      reason TEXT NOT NULL, choices TEXT NOT NULL, PRIMARY KEY(movie_id,kind)
+    );
     DROP INDEX IF EXISTS movies_title_format_uidx;
     CREATE INDEX IF NOT EXISTS movies_title_idx ON movies (title);
     CREATE INDEX IF NOT EXISTS movies_title_format_idx
@@ -119,7 +129,7 @@ function migrate(sqlite: InstanceType<typeof Database>) {
 }
 
 // A Next.js hot reload can retain the old connection across schema upgrades.
-const schemaRevision = 4;
+const schemaRevision = 5;
 
 const globalForDb = globalThis as unknown as {
   __movieBoxDatabase?: {
@@ -149,4 +159,9 @@ export function getDb() {
     sqlite.close();
     throw error;
   }
+}
+
+export function getSqlite() {
+  getDb();
+  return globalForDb.__movieBoxDatabase!.sqlite;
 }
