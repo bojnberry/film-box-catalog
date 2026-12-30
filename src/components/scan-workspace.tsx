@@ -30,6 +30,38 @@ function needsTitleReview(entry: ScannedTitle) {
   return entry.confidence === "medium" || entry.confidence === "low";
 }
 
+function reviewStops(rows: ReviewEntry[], comparisons?: ScanComparison[]) {
+  const groups = {
+    All: [] as number[],
+    "Needs attention": [] as number[],
+    Unreadable: [] as number[],
+    "Possible duplicates": [] as number[],
+    Unowned: [] as number[],
+    "Already owned": [] as number[],
+    "Other formats": [] as number[],
+  };
+  rows.forEach((row, i) => {
+    const status = comparisons?.[i]?.status;
+    groups.All.push(row.id);
+    if (!row.title.trim()) groups.Unreadable.push(row.id);
+    if (!row.title.trim() || row.ambiguous || (needsTitleReview(row) && !row.accepted) || status === "unknown")
+      groups["Needs attention"].push(row.id);
+    if (status === "possible") groups["Possible duplicates"].push(row.id);
+    if (status === "unowned") groups.Unowned.push(row.id);
+    if (status === "same") groups["Already owned"].push(row.id);
+    if (status === "other") groups["Other formats"].push(row.id);
+  });
+  return groups;
+}
+
+type ReviewGroup = keyof ReturnType<typeof reviewStops>;
+
+// IDs increase in shelf order and survive edits, removals and partial saves.
+function adjacentStop(ids: number[], anchor: number | null, forward: boolean) {
+  if (forward) return ids.find(id => anchor === null || id > anchor);
+  return [...ids].reverse().find(id => anchor === null || id < anchor);
+}
+
 type ScanState = "idle" | "scanning" | "review" | "saving" | "saved";
 
 function ScanTimer() {
@@ -139,6 +171,31 @@ export function ScanWorkspace() {
   const [review, setReview] = useState<{ key: string; comparisons?: ScanComparison[]; error?: string }>();
   const comparisons = review?.key === comparisonKey ? review.comparisons : undefined;
   const comparisonError = review?.key === comparisonKey ? review.error : undefined;
+  const [group, setGroup] = useState<ReviewGroup>("All");
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const stops = reviewStops(entries, comparisons);
+  const matches = stops[group];
+  const previous = anchor === null ? undefined : adjacentStop(matches, anchor, false);
+  const nextStop = adjacentStop(matches, anchor, true);
+  const position = anchor === null ? -1 : matches.indexOf(anchor);
+
+  function showRow(id: number | undefined) {
+    setAnchor(id ?? null);
+    if (id === undefined) return;
+    setExpanded(old => ({ ...old, [id]: true }));
+    requestAnimationFrame(() => {
+      const element = document.getElementById("scan-row-" + id);
+      element?.scrollIntoView({ block: "center" });
+    });
+  }
+
+  function startReview() {
+    setGroup("All");
+    setAnchor(null);
+    setExpanded({});
+  }
+
   const editable = state === "review";
   const reviewCount = entries.filter((entry) => needsTitleReview(entry) && !entry.accepted).length;
   const acceptedCount = entries.filter((entry) => entry.accepted && entry.title.trim()).length;
@@ -272,6 +329,7 @@ export function ScanWorkspace() {
 
       const cost = data.estimatedUsd == null ? "cost unavailable" : "est. US$" + data.estimatedUsd.toFixed(5);
       setScanStats([data.model ?? data.engine, elapsed(), cost].join(" · "));
+      startReview();
       const next = data.titles ?? [];
       setEntries(
         (next.length ? next : [{ title: "", format: "unknown" as const }]).map(newEntry),
@@ -310,6 +368,8 @@ export function ScanWorkspace() {
   function addBlankEntry() {
     const entry = newEntry({ title: "", format: "unknown" });
     setEntries((prev) => [...prev, entry]);
+    setGroup("All");
+    showRow(entry.id);
   }
 
   function setAllFormats(format: MediaFormat) {
@@ -338,6 +398,10 @@ export function ScanWorkspace() {
         (confirmation) => confirm(confirmation, cleaned.length),
         (titles, message) => {
           const unresolved = new Set(titles);
+          const conflicts = selected.filter(row => row.imdbId === undefined && unresolved.has(row.title.trim()));
+          setExpanded(old => ({ ...old, ...Object.fromEntries(conflicts.map(row => [row.id, true])) }));
+          setGroup("Needs attention");
+          showRow(conflicts[0]?.id);
           setEntries(rows => rows.map(row =>
             selectedIds.has(row.id) && row.imdbId === undefined && unresolved.has(row.title.trim())
               ? { ...row, ambiguous: true } : row));
@@ -550,25 +614,54 @@ export function ScanWorkspace() {
 
           {reviewCount > 0 && (
             <p role="status" className="rounded-lg border border-warning bg-warning-surface px-3 py-2 text-sm text-warning">
-              {reviewCount} {reviewCount === 1 ? "item needs" : "items need"} a title check. Correct or accept highlighted titles individually.
+              {reviewCount} {reviewCount === 1 ? "item needs" : "items need"} a title check. Tap a row to edit it. Choose a category to jump between matching rows.
             </p>
+          )}
+
+          {!!entries.length && (
+            <nav aria-label="Navigate scan in shelf order"
+              className="sticky top-0 z-20 space-y-1 rounded-lg border border-border bg-card p-2 shadow-lg">
+              <div className="flex items-center gap-2">
+                <select aria-label="Jump to category" value={group}
+                  className="h-10 min-w-0 flex-1 rounded-md border border-border bg-card px-1 text-base"
+                  onChange={e => {
+                    const target = e.target.value as ReviewGroup;
+                    setGroup(target);
+                    showRow(stops[target][0]);
+                  }}>
+                  {(Object.keys(stops) as ReviewGroup[]).map(name => (
+                    <option key={name} value={name} disabled={!stops[name].length}>
+                      {name} ({stops[name].length})
+                    </option>
+                  ))}
+                </select>
+                <Button type="button" variant="outline" className="px-2" disabled={previous === undefined}
+                  onClick={() => showRow(previous)}>Previous</Button>
+                <Button type="button" variant="outline" className="px-2" disabled={nextStop === undefined}
+                  onClick={() => showRow(nextStop)}>Next</Button>
+              </div>
+              <p role="status" className="text-xs text-muted-foreground">
+                {position >= 0 ? (position + 1) + " of " + matches.length + " · Row " + (stops.All.indexOf(matches[position]) + 1)
+                  : matches.length + " in category"} · Shelf order
+              </p>
+            </nav>
           )}
 
           <ul className="space-y-2">
             {entries.map((entry, index) => {
               const comparison = comparisons?.[index];
+              const open = expanded[entry.id] ?? !!entry.ambiguous;
               const owned = comparison && formatCounts(comparison.confirmed);
               const possible = comparison && formatCounts(comparison.possible);
               return (
                 <li
-                  key={entry.id}
-                  className={`space-y-2 rounded-lg border p-3 ${
+                  key={entry.id} id={"scan-row-" + entry.id}
+                  className={`scroll-mt-24 space-y-2 rounded-lg border px-2 py-1 ${anchor === entry.id ? "ring-2 ring-primary" : ""} ${
                     needsTitleReview(entry) && !entry.accepted ? "border-warning bg-warning-surface"
                       : entry.accepted ? "border-border bg-selected-surface" : "border-border bg-card/70"
                   }`}
                 >
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
                       <input
                         type="checkbox"
                         className="size-4 shrink-0 accent-primary"
@@ -582,10 +675,33 @@ export function ScanWorkspace() {
                           ));
                         }}
                       />
+                  <button type="button" aria-expanded={open}
+                    className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left text-sm"
+                    onClick={() => {
+                      setAnchor(entry.id);
+                      setExpanded(old => ({ ...old, [entry.id]: !open }));
+                    }}>
+                    <span className="text-xs text-muted-foreground">{index + 1}</span>
+                    <span className="min-w-0 flex-1 truncate">{entry.title.trim() || "Unreadable"}</span>
+                    {entry.ambiguous && <span className="text-warning">IMDb?</span>}
+                    {comparison?.status === "possible" && <span className="text-warning">Possible</span>}
+                    {comparison?.status === "same" && <span>Owned</span>}
+                    {comparison?.status === "other" && <span>Other format</span>}
+                    <span className="text-xs text-muted-foreground">{FORMAT_LABELS[entry.format]}</span>
+                    <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+                  </button>
+                  </div>
+                  {open && <div className="space-y-2 pb-2">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
                       <Input
                         aria-label={`Movie title (row ${index + 1})`}
                         value={entry.title}
-                        onChange={(e) => updateTitle(index, e.target.value)}
+                        onChange={(e) => {
+                          setExpanded(old => ({ ...old, [entry.id]: true }));
+                          setAnchor(entry.id);
+                          updateTitle(index, e.target.value);
+                        }}
                         placeholder="Movie title"
                         className="h-10 border-input bg-card text-foreground placeholder:text-muted-foreground"
                         disabled={state === "saving" || state === "saved"}
@@ -638,6 +754,7 @@ export function ScanWorkspace() {
                       {possible && ` · Possible: ${possible}`}
                     </p>
                   )}
+                  </div>}
                 </li>
               );
             })}
