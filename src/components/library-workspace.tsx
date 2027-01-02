@@ -7,6 +7,8 @@ import { Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { BulkToolbar } from "@/components/bulk-toolbar";
 import type { BulkAction } from "@/lib/bulk-actions";
 import { useOperationConfirmation } from "@/components/operation-confirmation";
+import { DispositionSelect } from "@/components/disposition-select";
+import { DISPOSITIONS, DISPOSITION_LABELS, isDisposition } from "@/lib/disposition";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,7 +28,10 @@ export function LibraryWorkspace() {
   const [query, setQuery] = useState("");
   const [formatFilter, setFormatFilter] = useState<MediaFormat | "all">("all");
   const [genreFilter, setGenreFilter] = useState("all");
-  const tagFilter = useSearchParams().get("tag")?.trim() ?? "";
+  const urlParams = useSearchParams();
+  const tagFilter = urlParams.get("tag")?.trim() ?? "";
+  const dispositionParam = urlParams.get("disposition");
+  const dispositionFilter = isDisposition(dispositionParam) ? dispositionParam : "all";
   const [ownershipFilter, setOwnershipFilter] = useState<OwnershipFilter | "all">("all");
   const { sort, direction } = useSortPreference();
   const [revision, setRevision] = useState(0);
@@ -49,6 +54,7 @@ export function LibraryWorkspace() {
   if (formatFilter !== "all") params.set("format", formatFilter);
   if (genreFilter !== "all") params.set("genre", genreFilter);
   if (tagFilter) params.set("tag", tagFilter);
+  if (dispositionFilter !== "all") params.set("disposition", dispositionFilter);
   if (ownershipFilter !== "all") params.set("ownership", ownershipFilter);
   const search = params.toString();
   const requestKey = `${revision}:${search}`;
@@ -56,7 +62,7 @@ export function LibraryWorkspace() {
   const movies = loading ? [] : results.movies;
   const selectedIds = movies.filter((movie) => selected.has(movie.id)).map((movie) => movie.id);
   const allSelected = movies.length > 0 && selectedIds.length === movies.length;
-  const hasFilters = Boolean(query.trim() || tagFilter) || [formatFilter, genreFilter, ownershipFilter]
+  const hasFilters = Boolean(query.trim() || tagFilter) || [formatFilter, genreFilter, ownershipFilter, dispositionFilter]
     .some((value) => value !== "all");
 
   useEffect(() => {
@@ -122,6 +128,14 @@ export function LibraryWorkspace() {
     const url = new URL(window.location.href);
     if (tag) url.searchParams.set("tag", tag);
     else url.searchParams.delete("tag");
+    window.history.replaceState(null, "", url);
+    changeFilter();
+  }
+
+  function changeDispositionFilter(value: string) {
+    const url = new URL(window.location.href);
+    if (isDisposition(value)) url.searchParams.set("disposition", value);
+    else url.searchParams.delete("disposition");
     window.history.replaceState(null, "", url);
     changeFilter();
   }
@@ -222,7 +236,7 @@ export function LibraryWorkspace() {
           Library
         </h1>
         <p className="mt-3 max-w-xl text-base text-muted-foreground sm:text-lg">
-          Search and filter by format, genre, or tag. Open a title for IMDb,
+          Search and filter by format, genre, tag, or selling status. Open a title for IMDb,
           watched status, and more.
         </p>
         <a
@@ -232,6 +246,7 @@ export function LibraryWorkspace() {
         >
           Export library as CSV
         </a>
+        <Link href="/sales" className="ml-2 mt-4 inline-flex min-h-9 items-center rounded-lg border border-input bg-card px-3 text-sm font-medium text-primary hover:bg-hover-surface">Sales &amp; proceeds</Link>
         <details className="mt-3">
           <summary className="cursor-pointer text-sm font-medium text-primary">Import library CSV</summary>
           <form className="mt-2 space-y-2" onSubmit={(event) => {
@@ -334,6 +349,15 @@ export function LibraryWorkspace() {
             <option value="multiple-formats">Owned in multiple formats</option>
           </select>
           <select
+            value={dispositionFilter}
+            onChange={(event) => changeDispositionFilter(event.target.value)}
+            aria-label="Filter by selling status"
+            className={filterSelectClass}
+          >
+            <option value="all">Any selling status</option>
+            {DISPOSITIONS.map((status) => <option key={status} value={status}>{DISPOSITION_LABELS[status]}</option>)}
+          </select>
+          <select
             value={sort}
             onChange={(e) => {
               const value = e.target.value;
@@ -429,7 +453,7 @@ export function LibraryWorkspace() {
 
         {selected.size > 0 && (
           <>
-          <p className="text-sm text-muted-foreground">Format edits affect every film in a shared case. Removing a film leaves its companions in the library.</p>
+          <p className="text-sm text-muted-foreground">Format and selling status edits affect every film in a shared case. Removing a film leaves its companions in the library.</p>
           <BulkToolbar disabled={saving || loading || !selectedIds.length} onApply={(action) => void applyBulk(action)} />
           </>
         )}
@@ -519,6 +543,9 @@ export function LibraryWorkspace() {
                     >
                       {movie.watched ? "Watched" : "Unwatched"}
                     </Button>
+                    <DispositionSelect value={movie.disposition} disabled={saving}
+                      label={`Selling status for ${movie.title}${movie.caseId ? " (entire case)" : ""}`}
+                      onChange={(disposition) => void patchMovie(movie.id, { disposition })} />
                     <FormatSelect
                       disabled={saving}
                       value={movie.format ?? "unknown"}
