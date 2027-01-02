@@ -10,6 +10,8 @@ import {
   type BulkAction,
   type BulkActionName,
 } from "@/lib/bulk-actions";
+import { DispositionSelect } from "./disposition-select";
+import type { Disposition } from "@/lib/disposition";
 import { FormatSelect } from "./format-select";
 import type { MediaFormat } from "@/lib/format";
 
@@ -19,6 +21,7 @@ export function BulkToolbar({ disabled, onApply }: {
 }) {
   const [type, setType] = useState<BulkActionName>("mark-watched");
   const [format, setFormat] = useState<MediaFormat>("dvd");
+  const [disposition, setDisposition] = useState<Disposition>("sell");
   const [labels, setLabels] = useState("");
   const labelAction = isLabelAction(type);
   const names = labels.split(",").map((name) => name.trim()).filter(Boolean);
@@ -31,6 +34,7 @@ export function BulkToolbar({ disabled, onApply }: {
         event.preventDefault();
         if (disabled || (labelAction && !names.length)) return;
         if (type === "change-format") onApply({ type, format });
+        else if (type === "change-disposition") onApply({ type, disposition });
         else if (labelAction) onApply({ type, names });
         else onApply({ type });
       }}
@@ -61,6 +65,9 @@ export function BulkToolbar({ disabled, onApply }: {
           onChange={(event) => setLabels(event.target.value)}
           disabled={disabled}
         />
+      )}
+      {type === "change-disposition" && (
+        <DispositionSelect value={disposition} onChange={setDisposition} disabled={disabled} label="New selling status" />
       )}
       {type === "change-format" && (
         <FormatSelect value={format} onChange={setFormat} disabled={disabled} aria-label="New media format" />
