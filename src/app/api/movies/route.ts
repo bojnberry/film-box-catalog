@@ -1,3 +1,4 @@
+import { isDisposition } from "@/lib/disposition";
 import { OmdbUnavailable, AmbiguousTitle, parseImdbTitleReference } from "@/lib/imdb";
 import { NextResponse } from "next/server";
 import { isSortField } from "@/lib/library-options";
@@ -31,8 +32,10 @@ export async function GET(request: Request) {
     const sort = searchParams.get("sort");
     const direction = searchParams.get("direction");
     const ownership = searchParams.get("ownership");
+    const disposition = searchParams.get("disposition");
     const movies = listMovies({
       query: q, format, genre, tag, watched,
+      disposition: isDisposition(disposition) ? disposition : undefined,
       sort: isSortField(sort) ? sort : undefined,
       direction: direction === "desc" ? "desc" : "asc",
       ownership: ownership === "same-format" || ownership === "multiple-formats"

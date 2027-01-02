@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, Loader2, Trash2 } from "lucide-react";
 import { useOperationConfirmation } from "@/components/operation-confirmation";
+import { DispositionSelect } from "@/components/disposition-select";
+import type { Disposition } from "@/lib/disposition";
 import { FormatSelect } from "@/components/format-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +17,7 @@ import { FORMAT_LABELS, type MediaFormat } from "@/lib/format";
 
 type MovieDetail = EditionDetails & {
   caseId?: string | null;
+  disposition: Disposition;
   companions?: { id: number; title: string }[];
   id: number;
   title: string;
@@ -179,13 +182,23 @@ export function MovieDetailView({ movieId }: { movieId: number }) {
       {movie.caseId ? (
         <section className="rounded-xl border border-border bg-card p-4">
           <h2 className="font-semibold">Multi-film case</h2>
-          <p>Format and edition edits apply to this entire case. Watched status and deletion apply only to this film.</p>
+          <p>Format, edition and selling status edits apply to this entire case. Watched status and deletion apply only to this film.</p>
           {movie.companions?.map(other => (
             <Link key={other.id} className="block py-2 text-primary underline" href={`/library/${other.id}`}>{other.title}</Link>
           ))}
         </section>
       ) : <SplitFilms title={movie.title} format={movie.format} existingId={movie.id}
         disabled={saving} onSaved={() => window.location.reload()} />}
+
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
+        <div>
+          <h2 className="font-semibold">Keep or sell</h2>
+          <p className="text-sm text-muted-foreground">{movie.caseId ? "Applies to the entire physical case." : "Applies only to this physical copy."}</p>
+          {movie.disposition === "sell" && <Link href="/sales" className="text-sm text-primary underline">Go to selling list</Link>}
+        </div>
+        <DispositionSelect value={movie.disposition} disabled={saving} label="Selling status"
+          onChange={(disposition) => void patch({ disposition })} />
+      </section>
 
       {error ? (
         <p

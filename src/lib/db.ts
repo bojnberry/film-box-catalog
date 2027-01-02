@@ -62,6 +62,10 @@ function migrate(sqlite: InstanceType<typeof Database>) {
   }
 
   if (!afterFormat.has("case_id")) sqlite.exec("ALTER TABLE movies ADD COLUMN case_id TEXT");
+  if (!afterFormat.has("disposition")) sqlite.exec(`
+    ALTER TABLE movies ADD COLUMN disposition TEXT NOT NULL DEFAULT 'undecided'
+      CHECK (disposition IN ('undecided', 'keep', 'sell'));
+  `);
   for (const [, column] of EDITION_FIELDS) {
     if (!afterFormat.has(column)) sqlite.exec(`ALTER TABLE movies ADD COLUMN ${column} TEXT`);
   }
@@ -81,6 +85,21 @@ function migrate(sqlite: InstanceType<typeof Database>) {
         barcode=NEW.barcode, catalogue_number=NEW.catalogue_number, region=NEW.region,
         edition_notes=NEW.edition_notes WHERE case_id=NEW.case_id AND id<>NEW.id;
     END;
+    CREATE TRIGGER IF NOT EXISTS sync_case_disposition
+    AFTER UPDATE OF disposition ON movies
+    WHEN NEW.case_id IS NOT NULL AND OLD.disposition IS NOT NEW.disposition
+    BEGIN
+      UPDATE movies SET disposition=NEW.disposition WHERE case_id=NEW.case_id AND id<>NEW.id;
+    END;
+    CREATE TABLE IF NOT EXISTS sales (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sold_at INTEGER NOT NULL,
+      proceeds_cents INTEGER NOT NULL CHECK (proceeds_cents BETWEEN 1 AND 999999999),
+      case_count INTEGER NOT NULL CHECK (case_count > 0),
+      film_count INTEGER NOT NULL CHECK (film_count >= case_count),
+      titles TEXT NOT NULL,
+      archive_csv TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS tmdb_cast (
       imdb_id TEXT PRIMARY KEY NOT NULL,
       people TEXT NOT NULL
@@ -119,7 +138,7 @@ function migrate(sqlite: InstanceType<typeof Database>) {
 }
 
 // A Next.js hot reload can retain the old connection across schema upgrades.
-const schemaRevision = 4;
+const schemaRevision = 5;
 
 const globalForDb = globalThis as unknown as {
   __movieBoxDatabase?: {

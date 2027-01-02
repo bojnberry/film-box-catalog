@@ -13,14 +13,14 @@ test("CSV preserves physical copies, metadata, special characters and safe sprea
     id: 1, title: 'Amélie, "édition"\nDVD', year: "2001", format: "dvd",
     watched: true, watchedAt: new Date("2020-01-02"), genres: ["Comedy", "Romance"],
     tags: ["=1+1"], imdbId: "tt0211915", imdbUrl: "https://www.imdb.com/title/tt0211915/",
-    source: "manual", createdAt: new Date("2019-01-02"),
+    source: "manual", createdAt: new Date("2019-01-02"), disposition: "sell",
   };
   const csv = libraryCsv([record, { ...record, id: 2 }]);
   const header = libraryCsv([]);
   assert.ok(header.startsWith('\uFEFF"Copy ID","Title"'));
   assert.ok(header.endsWith("\r\n"));
   assert.equal(csv.split(header).length, 2);
-  const fields = `"Amélie, ""édition""\nDVD","2001","DVD","Yes","2020-01-02T00:00:00.000Z","Comedy; Romance","'=1+1","tt0211915","https://www.imdb.com/title/tt0211915/","manual","2019-01-02T00:00:00.000Z","[""Comedy"",""Romance""]","[""=1+1""]","","","","","",""\r\n`;
+  const fields = `"Amélie, ""édition""\nDVD","2001","DVD","Yes","2020-01-02T00:00:00.000Z","Comedy; Romance","'=1+1","tt0211915","https://www.imdb.com/title/tt0211915/","manual","2019-01-02T00:00:00.000Z","[""Comedy"",""Romance""]","[""=1+1""]","","","","","","","","sell"\r\n`;
   assert.equal(csv, header + '"1",' + fields + '"2",' + fields);
 });
 
@@ -35,6 +35,7 @@ test("imports legacy exports and rejects malformed CSV before saving", () => {
   assert.deepEqual(copy.tags, ["Keep", "Collection"]);
   assert.equal(copy.watchedAt, null);
   assert.equal(copy.editionName, null);
+  assert.equal(copy.disposition, "undecided");
   assert.equal(copy.barcode, null);
   assert.throws(() => parseLibraryCsv(header + "\n" + row + "\n" + row), /repeated Copy ID/);
   assert.throws(() => parseLibraryCsv(header + '\n1,"unclosed'), /Unclosed quote/);

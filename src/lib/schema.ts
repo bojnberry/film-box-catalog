@@ -12,6 +12,7 @@ export const movies = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     caseId: text("case_id"),
+    disposition: text("disposition", { enum: ["undecided", "keep", "sell"] }).notNull().default("undecided"),
     title: text("title").notNull(),
     normalizedTitle: text("normalized_title").notNull(),
     format: text("format", {
@@ -41,6 +42,17 @@ export const movies = sqliteTable(
     ),
   ],
 );
+
+// A sale is one actual transaction, possibly containing multiple physical cases.
+export const sales = sqliteTable("sales", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  soldAt: integer("sold_at", { mode: "timestamp_ms" }).notNull(),
+  proceedsCents: integer("proceeds_cents").notNull(),
+  caseCount: integer("case_count").notNull(),
+  filmCount: integer("film_count").notNull(),
+  titles: text("titles").notNull(),
+  archiveCsv: text("archive_csv").notNull(),
+});
 
 export const filmCredits = sqliteTable("film_credits", {
   imdbId: text("imdb_id").primaryKey(),

@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
 import type { BulkAction } from "./bulk-actions";
+import type { Disposition } from "./disposition";
 
 import { getDb } from "./db";
 import { saveCredits } from "./credits";
@@ -49,6 +50,7 @@ export type ListMoviesOptions = {
   sort?: SortField;
   direction?: SortDirection;
   ownership?: OwnershipFilter;
+  disposition?: Disposition;
 };
 
 function normalizeLabel(name: string): string {
@@ -231,6 +233,7 @@ export function listMovies(options: ListMoviesOptions = {}): LibraryMovie[] {
   if (options.format) {
     filters.push(eq(movies.format, options.format));
   }
+  if (options.disposition) filters.push(eq(movies.disposition, options.disposition));
   if (typeof options.watched === "boolean") {
     filters.push(eq(movies.watched, options.watched));
   }
@@ -397,7 +400,7 @@ export async function addMovies(
       const fields = { title, normalizedTitle, format, source: original?.source ?? source, imdbId, year, caseId };
       const row = original && index === 0
         ? db.update(movies).set(fields).where(eq(movies.id, original.id)).returning().get()
-        : db.insert(movies).values({ ...fields, ...edition, createdAt: original?.createdAt }).returning().get();
+        : db.insert(movies).values({ ...fields, ...edition, disposition: caseId ? original?.disposition : undefined, createdAt: original?.createdAt }).returning().get();
       if (!row) throw new Error("Movie no longer exists");
 
       const lookup = metadata.get(lookupKey);
@@ -444,6 +447,7 @@ export async function enrichMovieFromImdb(
 }
 
 export type MoviePatch = Partial<EditionDetails> & {
+  disposition?: Disposition;
   imdbId?: string;
   title?: string;
   format?: MediaFormat;
@@ -462,6 +466,7 @@ export function updateMovie(
   if (!current) return null;
 
   const updates: Partial<Movie> = {};
+  if (patch.disposition !== undefined) updates.disposition = patch.disposition;
 
   for (const [key] of EDITION_FIELDS) {
     const value = patch[key];
@@ -567,7 +572,7 @@ export function modifyMovies(ids: number[], action: BulkAction, token?: unknown)
     if (selected.some((movie) => !movie)) return { missing: true };
     const copies = selected.filter((movie): movie is Movie => Boolean(movie));
 
-    if (action.type === "change-format") {
+    if (action.type === "change-format" || action.type === "change-disposition") {
       const groups = copies.flatMap(row => row.caseId ? [row.caseId] : []);
       if (groups.length) {
         for (const row of db.select().from(movies).where(inArray(movies.caseId, groups)).all()) {
@@ -605,6 +610,14 @@ export function modifyMovies(ids: number[], action: BulkAction, token?: unknown)
         }
         break;
       }
+      case "change-disposition":
+        for (const movie of copies) {
+          if (movie.disposition !== action.disposition) {
+            db.update(movies).set({ disposition: action.disposition })
+              .where(eq(movies.id, movie.id)).run();
+          }
+        }
+        break;
       case "change-format":
         for (const movie of copies) {
           if (movie.format !== action.format) {
