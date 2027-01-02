@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ThemeSelect } from "./theme-select";
 
-export function SiteHeader({ active }: { active: "scan" | "library" | "watch" | "statistics" }) {
+export function SiteHeader({ active }: { active: "scan" | "library" | "watch" | "statistics" | "sales" }) {
   return (
     <header className="relative z-10 flex flex-col gap-3 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-8">
       <Link href="/" className="group flex flex-col leading-none">
@@ -35,6 +35,13 @@ export function SiteHeader({ active }: { active: "scan" | "library" | "watch" | 
             }`}
           >
             Library
+          </Link>
+          <Link
+            href="/sales"
+            aria-current={active === "sales" ? "page" : undefined}
+            className={`rounded-md px-3 py-2 transition-colors ${active === "sales" ? "bg-selected-surface text-foreground" : "text-muted-foreground hover:bg-hover-surface hover:text-foreground"}`}
+          >
+            Sales
           </Link>
           <Link
             href="/watch"
