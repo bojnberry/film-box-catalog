@@ -1,3 +1,4 @@
+import { isDisposition } from "@/lib/disposition";
 import { isOmdbConfigured, lookupImdbById, parseImdbTitleReference } from "@/lib/imdb";
 import { EDITION_FIELDS, type EditionDetails } from "@/lib/edition";
 import { normalizeTitle } from "@/lib/normalize";
@@ -75,8 +76,12 @@ export async function PATCH(
       tags?: unknown;
       genres?: unknown;
       confirmationToken?: unknown;
+      disposition?: unknown;
     };
 
+    if (body.disposition !== undefined && !isDisposition(body.disposition)) {
+      return NextResponse.json({ error: "Choose Keep, Sell, or Undecided." }, { status: 400 });
+    }
     const title = body.title;
     if (title !== undefined && (typeof title !== "string" || !normalizeTitle(title))) {
       return NextResponse.json({ error: "Enter a valid title." }, { status: 400 });
@@ -151,6 +156,7 @@ export async function PATCH(
     }
     const result = patchMovie(id, {
       ...edition,
+      disposition: isDisposition(body.disposition) ? body.disposition : undefined,
       imdbId,
       title,
       format: isMediaFormat(body.format) ? body.format : undefined,
