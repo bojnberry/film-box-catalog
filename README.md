@@ -125,3 +125,29 @@ and caches successful movie and series cast lists in SQLite. Pause and resume as
 Unmatched titles remain eligible for later lookups. OMDb credits work independently.
 Actor and actress rankings use TMDB gender codes 2 and 1. Cast includes all categories.
 Rankings combine identical names and count distinct films. View all opens a searchable list.
+
+## Keep, sell, and track proceeds
+
+Every existing and new copy starts **Undecided**. Change its selling status to
+**Keep** or **Sell** in Library or on a movie's detail page, or select multiple
+rows and use **Change Keep / Sell status** in the bulk toolbar. Filter by selling
+status alongside the existing duplicate and format filters. A multi-film case
+shares one status, so changing a companion changes the whole physical case.
+
+The **Sales** tab shows case counts, the selling list, a CAD proceeds total
+(the Mac Studio fund), and completed sales. Export the selling list (one row
+per physical case, including edition details) or the sales history as CSV.
+To record money already received, select one case or a whole lot and enter
+the total amount received in CAD once. The app asks for confirmation, then
+archives every film's full library record and removes the selected physical
+cases from active ownership in a single SQLite transaction. This keeps
+duplicate detection, stats and watch recommendations accurate. A multi-film
+case is not charged three times; sale totals are recorded in integer cents.
+
+Use **Undo sale** to return the archived copies to the Sell list and subtract
+the amount from proceeds. The individual sale archive is also a restorable
+library CSV. Do not manually import an archive and then undo the same sale.
+Library exports preserve selling status; older exports import as Undecided.
+Sales history is not included in the active-library CSV, so retain a full
+SQLite backup for the complete ledger and archives. Back up the database using
+the online backup procedure in AGENTS.md before updating.
